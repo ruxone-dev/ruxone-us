@@ -355,5 +355,5 @@ fi
 %endif
 
 %changelog
-* Fri Dec 04 2026 ruxone-us maintainers <ruxone.dev@gmail.com> - 0.2.0-1
+* Mon Dec 28 2026 ruxone-us maintainers <ruxone.dev@gmail.com> - 0.2.0-1
 - See CHANGELOG.md in the source archive.
