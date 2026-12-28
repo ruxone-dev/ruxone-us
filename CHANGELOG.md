@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-28)
 
 The first release. It is experimental. "Tested" means with one `045e:02fe` receiver, an Xbox One and a Series S controller, in a virtual machine and on one PC; an entry that names one controller was tried with that one only.
 
@@ -38,3 +38,5 @@ Before you install it, switch off Linux's Wi-Fi driver `mt76x2u`, which otherwis
 - Show the full firmware and hardware version of a controller (tested).
 
 Known limit: a controller whose authentication fails gets its gamepad, but an Xbox One and a Series S left after about 9 seconds and came back.
+
+<!-- commits up to 4b8c1f0086e569f24bcd1f723b4ee38c8480ddf4 -->
