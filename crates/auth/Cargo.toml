@@ -1,0 +1,21 @@
+[package]
+name = "ruxone-auth"
+description = "GIP controller authentication (auth2: ECDH P-256, SHA-256 transcript, HMAC-SHA256 PRF)"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+hmac = { version = "0.13", default-features = false }
+p256 = { version = "0.14", default-features = false, features = ["arithmetic"] }
+rand_core = { version = "0.10", default-features = false }
+sha2 = { version = "0.11", default-features = false }
+subtle = { version = "2.6", default-features = false }
+zeroize = { version = "1.8", default-features = false }
+
+[features]
+# Simulated controller for tests (also used by ruxone-tools tests).
+test-support = []
+
+[lints]
+workspace = true

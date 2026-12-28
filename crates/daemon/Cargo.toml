@@ -1,0 +1,30 @@
+[package]
+name = "ruxone-usd"
+description = "ruxone-us daemon: drives an Xbox Wireless receiver and creates one gamepad per controller"
+version = "0.2.0"
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ruxone-usd"
+path = "src/main.rs"
+
+[dependencies]
+async-io = "2.6"
+futures-lite = "2.6"
+zbus = { version = "5.19", default-features = false, features = ["async-io"] }
+libc = "0.2"
+ruxone-controller = { path = "../controller" }
+ruxone-ipc = { path = "../ipc" }
+ruxone-protocol = { path = "../protocol" }
+ruxone-mt76 = { path = "../mt76" }
+ruxone-session = { path = "../session" }
+ruxone-transport-usb = { path = "../transport-usb" }
+ruxone-uinput = { path = "../uinput" }
+sha2 = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api", "p2p"] }
+
+[lints]
+workspace = true

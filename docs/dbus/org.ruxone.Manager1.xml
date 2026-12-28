@@ -1,0 +1,301 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<!-- org.ruxone.Manager1; see docs/dbus.md. Checked against the server by crates/ipc/tests/p2p.rs. -->
+<node>
+  <interface name="org.ruxone.Manager1">
+    <method name="SetIdlePowerOff">
+      <arg name="minutes" type="u" direction="in"/>
+    </method>
+    <method name="SetControllerWake">
+      <arg name="enabled" type="b" direction="in"/>
+    </method>
+    <property name="Backend" type="s" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="BackendVersion" type="s" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="ControllerWake" type="s" access="read"/>
+    <property name="Features" type="as" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="IdlePowerOff" type="u" access="read"/>
+    <property name="Receivers" type="ao" access="read"/>
+    <property name="SupportedProducts" type="aq" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="Version" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+  </interface>
+  <interface name="org.ruxone.Manager1.Receiver">
+    <method name="StartPairing">
+      <arg name="timeout" type="u" direction="in"/>
+    </method>
+    <method name="StopPairing">
+    </method>
+    <method name="InstallFirmware">
+      <arg name="accept_terms" type="b" direction="in"/>
+    </method>
+    <signal name="Paired">
+      <arg name="controller" type="o"/>
+    </signal>
+    <property name="Channel" type="q" access="read"/>
+    <property name="Controllers" type="ao" access="read"/>
+    <property name="FirmwareName" type="s" access="read"/>
+    <property name="FirmwareSha256" type="s" access="read"/>
+    <property name="Pairing" type="b" access="read"/>
+    <property name="PairingEndsAt" type="t" access="read"/>
+    <property name="ProductId" type="q" access="read"/>
+    <property name="State" type="s" access="read"/>
+    <property name="StateDetail" type="s" access="read"/>
+    <property name="VendorId" type="q" access="read"/>
+  </interface>
+  <interface name="org.ruxone.Manager1.Headset">
+    <method name="Open">
+      <arg type="h" direction="out"/>
+    </method>
+    <property name="Controller" type="o" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="InputChannels" type="y" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="InputRate" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="OutputChannels" type="y" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="OutputRate" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="ProductId" type="q" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="VendorId" type="q" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+  </interface>
+  <interface name="org.ruxone.Manager1.Controller">
+    <method name="Disconnect">
+    </method>
+    <method name="Rename">
+      <arg name="name" type="s" direction="in"/>
+    </method>
+    <method name="SetGuideLed">
+      <arg name="mode" type="y" direction="in"/>
+      <arg name="brightness" type="y" direction="in"/>
+    </method>
+    <method name="SetTuning">
+      <arg name="settings" type="a{sv}" direction="in"/>
+    </method>
+    <method name="ResetTuning">
+    </method>
+    <method name="SetButtonMap">
+      <arg name="map" type="a{ss}" direction="in"/>
+    </method>
+    <method name="ResetButtonMap">
+    </method>
+    <method name="AddProfile">
+      <arg name="name" type="s" direction="in"/>
+    </method>
+    <method name="RemoveProfile">
+      <arg name="name" type="s" direction="in"/>
+    </method>
+    <method name="RenameProfile">
+      <arg name="name" type="s" direction="in"/>
+      <arg name="new_name" type="s" direction="in"/>
+    </method>
+    <method name="SelectProfile">
+      <arg name="name" type="s" direction="in"/>
+    </method>
+    <method name="PreviewInput">
+      <arg name="seconds" type="u" direction="in"/>
+    </method>
+    <signal name="InputPreview">
+      <arg name="left_x" type="n"/>
+      <arg name="left_y" type="n"/>
+      <arg name="right_x" type="n"/>
+      <arg name="right_y" type="n"/>
+      <arg name="left_trigger" type="q"/>
+      <arg name="right_trigger" type="q"/>
+    </signal>
+    <method name="RumbleTriggers">
+      <arg name="left" type="y" direction="in"/>
+      <arg name="right" type="y" direction="in"/>
+      <arg name="milliseconds" type="u" direction="in"/>
+    </method>
+    <method name="SetTriggerRumble">
+      <arg name="enabled" type="b" direction="in"/>
+    </method>
+    <method name="SetChatpad">
+      <arg name="enabled" type="b" direction="in"/>
+    </method>
+    <method name="TestRumble">
+    </method>
+    <method name="Identify">
+    </method>
+    <property name="ActiveProfile" type="s" access="read"/>
+    <property name="Authenticated" type="b" access="read"/>
+    <property name="BatteryLevel" type="s" access="read"/>
+    <property name="BatteryType" type="s" access="read"/>
+    <property name="ButtonMap" type="a{ss}" access="read"/>
+    <property name="ChargingState" type="s" access="read"/>
+    <property name="Chatpad" type="s" access="read"/>
+    <property name="ConnectedSince" type="t" access="read"/>
+    <property name="FirmwareVersion" type="s" access="read"/>
+    <property name="FirmwareVersionFull" type="s" access="read"/>
+    <property name="HardwareVersion" type="s" access="read"/>
+    <property name="Id" type="s" access="read"/>
+    <property name="IdStable" type="b" access="read"/>
+    <property name="InputDevice" type="s" access="read"/>
+    <property name="Model" type="s" access="read"/>
+    <property name="Name" type="s" access="read"/>
+    <property name="ProductId" type="q" access="read"/>
+    <property name="Profiles" type="as" access="read"/>
+    <property name="Receiver" type="o" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="Slot" type="y" access="read"/>
+    <property name="State" type="s" access="read"/>
+    <property name="TriggerRumble" type="s" access="read"/>
+    <property name="Tuning" type="a{sv}" access="read"/>
+    <property name="VendorId" type="q" access="read"/>
+  </interface>
+  <interface name="org.ruxone.Manager1.Receiver">
+    <method name="StartPairing">
+      <arg name="timeout" type="u" direction="in"/>
+    </method>
+    <method name="StopPairing">
+    </method>
+    <method name="InstallFirmware">
+      <arg name="accept_terms" type="b" direction="in"/>
+    </method>
+    <signal name="Paired">
+      <arg name="controller" type="o"/>
+    </signal>
+    <property name="Channel" type="q" access="read"/>
+    <property name="Controllers" type="ao" access="read"/>
+    <property name="FirmwareName" type="s" access="read"/>
+    <property name="FirmwareSha256" type="s" access="read"/>
+    <property name="Pairing" type="b" access="read"/>
+    <property name="PairingEndsAt" type="t" access="read"/>
+    <property name="ProductId" type="q" access="read"/>
+    <property name="State" type="s" access="read"/>
+    <property name="StateDetail" type="s" access="read"/>
+    <property name="VendorId" type="q" access="read"/>
+  </interface>
+  <interface name="org.ruxone.Manager1.Controller">
+    <method name="Disconnect">
+    </method>
+    <method name="Rename">
+      <arg name="name" type="s" direction="in"/>
+    </method>
+    <method name="SetGuideLed">
+      <arg name="mode" type="y" direction="in"/>
+      <arg name="brightness" type="y" direction="in"/>
+    </method>
+    <method name="SetTuning">
+      <arg name="settings" type="a{sv}" direction="in"/>
+    </method>
+    <method name="ResetTuning">
+    </method>
+    <method name="SetButtonMap">
+      <arg name="map" type="a{ss}" direction="in"/>
+    </method>
+    <method name="ResetButtonMap">
+    </method>
+    <method name="AddProfile">
+      <arg name="name" type="s" direction="in"/>
+    </method>
+    <method name="RemoveProfile">
+      <arg name="name" type="s" direction="in"/>
+    </method>
+    <method name="RenameProfile">
+      <arg name="name" type="s" direction="in"/>
+      <arg name="new_name" type="s" direction="in"/>
+    </method>
+    <method name="SelectProfile">
+      <arg name="name" type="s" direction="in"/>
+    </method>
+    <method name="PreviewInput">
+      <arg name="seconds" type="u" direction="in"/>
+    </method>
+    <signal name="InputPreview">
+      <arg name="left_x" type="n"/>
+      <arg name="left_y" type="n"/>
+      <arg name="right_x" type="n"/>
+      <arg name="right_y" type="n"/>
+      <arg name="left_trigger" type="q"/>
+      <arg name="right_trigger" type="q"/>
+    </signal>
+    <method name="RumbleTriggers">
+      <arg name="left" type="y" direction="in"/>
+      <arg name="right" type="y" direction="in"/>
+      <arg name="milliseconds" type="u" direction="in"/>
+    </method>
+    <method name="SetTriggerRumble">
+      <arg name="enabled" type="b" direction="in"/>
+    </method>
+    <method name="SetChatpad">
+      <arg name="enabled" type="b" direction="in"/>
+    </method>
+    <method name="TestRumble">
+    </method>
+    <method name="Identify">
+    </method>
+    <property name="ActiveProfile" type="s" access="read"/>
+    <property name="Authenticated" type="b" access="read"/>
+    <property name="BatteryLevel" type="s" access="read"/>
+    <property name="BatteryType" type="s" access="read"/>
+    <property name="ButtonMap" type="a{ss}" access="read"/>
+    <property name="ChargingState" type="s" access="read"/>
+    <property name="Chatpad" type="s" access="read"/>
+    <property name="ConnectedSince" type="t" access="read"/>
+    <property name="FirmwareVersion" type="s" access="read"/>
+    <property name="FirmwareVersionFull" type="s" access="read"/>
+    <property name="HardwareVersion" type="s" access="read"/>
+    <property name="Id" type="s" access="read"/>
+    <property name="IdStable" type="b" access="read"/>
+    <property name="InputDevice" type="s" access="read"/>
+    <property name="Model" type="s" access="read"/>
+    <property name="Name" type="s" access="read"/>
+    <property name="ProductId" type="q" access="read"/>
+    <property name="Profiles" type="as" access="read"/>
+    <property name="Receiver" type="o" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="Slot" type="y" access="read"/>
+    <property name="State" type="s" access="read"/>
+    <property name="TriggerRumble" type="s" access="read"/>
+    <property name="Tuning" type="a{sv}" access="read"/>
+    <property name="VendorId" type="q" access="read"/>
+  </interface>
+  <interface name="org.ruxone.Manager1.Headset">
+    <method name="Open">
+      <arg type="h" direction="out"/>
+    </method>
+    <property name="Controller" type="o" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="InputChannels" type="y" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="InputRate" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="OutputChannels" type="y" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="OutputRate" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="ProductId" type="q" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="VendorId" type="q" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+  </interface>
+</node>

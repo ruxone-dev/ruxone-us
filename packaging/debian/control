@@ -1,0 +1,36 @@
+Source: ruxone-us
+Section: utils
+Priority: optional
+Maintainer: ruxone-us maintainers <ruxone.dev@gmail.com>
+Build-Depends: debhelper-compat (= 13), cargo, clang, libclang-dev, libpipewire-0.3-dev, libusb-1.0-0-dev, pkgconf, python3, systemd-dev
+Homepage: https://github.com/ruxone-dev/ruxone-us
+Rules-Requires-Root: no
+Standards-Version: 4.7.3
+
+Package: ruxone-us
+Architecture: linux-any
+Depends: ${shlibs:Depends}, ${misc:Depends}, curl, dbus, kmod, libarchive-tools, polkitd, systemd, udev
+Recommends: ${audio:Recommends}
+Suggests: xone-dongle-firmware
+Provides: ruxone-manager1
+Conflicts: ruxoned, xone-dkms, xonedo-dkms, xow
+Replaces: ruxoned
+Description: userspace driver for the Xbox Wireless Adapter
+ ruxone-us drives Xbox Wireless receivers with libusb.
+ It exposes controllers through uinput and provides a D-Bus control
+ service.
+
+Package: ruxoned
+Architecture: linux-any
+Depends: ${shlibs:Depends}, ${misc:Depends}, curl, dbus, kmod, libarchive-tools, polkitd, systemd, udev
+Enhances: ruxone-c-dkms, ruxone-dkms
+Provides: ruxone-manager1
+Conflicts: ruxone-us, xone-dkms, xonedo-dkms, xow
+Replaces: ruxone-us
+Description: settings service for the ruxone and ruxone-c kernel drivers
+ ruxoned gives the kernel drivers ruxone and ruxone-c for the Xbox Wireless
+ Adapter what the status and settings apps need: a D-Bus control service with
+ names, tuning, profiles and button maps. The drivers work without it.
+ .
+ It is of no use without one of these kernel drivers. The userspace driver in
+ the package ruxone-us has its own service.

@@ -1,0 +1,17 @@
+[package]
+name = "ruxone-fixtures"
+description = "Generates the shared protocol fixtures (GIP, auth, input, rumble, mt76) from the ruxone-us encoders and decoders"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+ruxone-auth = { path = "../auth", features = ["test-support"] }
+ruxone-controller = { path = "../controller" }
+ruxone-mt76 = { path = "../mt76" }
+ruxone-protocol = { path = "../protocol" }
+ruxone-uinput = { path = "../uinput" }
+
+[lints]
+workspace = true

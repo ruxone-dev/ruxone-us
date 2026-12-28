@@ -1,0 +1,93 @@
+name: Prepare release
+# Actions > Prepare release > Run workflow. Opens a pull request that sets the
+# version everywhere and writes the new section of CHANGELOG.md from the
+# commits. Run it again to take in later commits: it updates the pull request.
+# Merging that publishes the release (release.yml); nothing happens before.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, for example 0.2.0. Empty takes the next one, from the commits.
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prepare-release
+
+jobs:
+  # Without write rights, because git-cliff comes from npm with dependencies
+  # that are not pinned.
+  write:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set the version and write the changelog
+        id: prepare
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          version=$(scripts/release.py prepare ${VERSION:+"$VERSION"})
+          {
+            echo "Merging this publishes $version: everything is checked and built first, then the tag and the GitHub release are made with the text below. Closing it changes nothing."
+            echo
+            echo "GitHub holds the checks of this pull request until someone with write access presses **Approve workflows to run**. To take in later commits, run **Prepare release** again; that overwrites changes made on this branch."
+            echo
+            echo "## Release notes"
+            echo
+            scripts/release.py notes "$version"
+          } >"$RUNNER_TEMP/out/body"
+          git diff --binary >"$RUNNER_TEMP/out/patch"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-pull-request
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 3
+
+  open:
+    needs: write
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-pull-request
+          path: ${{ runner.temp }}/in
+      - name: Open or update the pull request
+        env:
+          VERSION: ${{ needs.write.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="chore: release $VERSION"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c release/next
+          git apply --index "$RUNNER_TEMP/in/patch"
+          git commit -m "$title"
+          gh auth setup-git
+          git push --force origin release/next
+          # A pull request from a fork can have a branch with this name, too.
+          open=$(gh pr list --head release/next --base main --state open --json number,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not))[0].number // empty')
+          if [[ -n $open ]]; then
+            gh pr edit "$open" --title "$title" --body-file "$RUNNER_TEMP/in/body"
+          elif ! gh pr create --head release/next --title "$title" --body-file "$RUNNER_TEMP/in/body"; then
+            echo "::error::No pull request. Turn on Settings > Actions > General > Allow GitHub Actions to create and approve pull requests, then run this again."
+            exit 1
+          fi

@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+[Unit]
+Description=Firmware installation for Xbox Wireless receivers
+
+[Socket]
+ListenStream=/run/ruxone-firmware.sock
+# Only the driver service, which asks polkit first. docs/dbus.md says why the
+# worst it could do without asking is to install Microsoft's own firmware.
+SocketUser=ruxone-us
+SocketGroup=ruxone-us
+SocketMode=0600
+RemoveOnStop=yes
+Accept=yes
+MaxConnections=2

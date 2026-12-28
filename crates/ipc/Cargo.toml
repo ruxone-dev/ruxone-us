@@ -1,0 +1,22 @@
+[package]
+name = "ruxone-ipc"
+description = "org.ruxone.Manager1: the D-Bus control interface of ruxone drivers (types, server, client proxies)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-io = "2"
+futures-lite = "2"
+libc = "0.2"
+ruxone-controller = { path = "../controller" }
+ruxone-protocol = { path = "../protocol" }
+zbus = { version = "5.19", default-features = false, features = ["blocking-api", "async-io"] }
+
+[dev-dependencies]
+ruxone-fixtures = { path = "../fixtures" }
+async-trait = "0.1"
+zbus = { version = "5.19", default-features = false, features = ["blocking-api", "async-io", "p2p"] }
+
+[lints]
+workspace = true

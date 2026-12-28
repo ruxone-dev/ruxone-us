@@ -1,0 +1,14 @@
+[package]
+name = "ruxone-uinput"
+description = "Linux uinput gamepads with force feedback for ruxone-us, and an evdev viewer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+libc = "0.2"
+ruxone-controller = { path = "../controller" }
+ruxone-protocol = { path = "../protocol" }
+
+[lints]
+workspace = true

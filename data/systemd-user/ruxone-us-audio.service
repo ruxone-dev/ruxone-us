@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+[Unit]
+Description=Headsets on Xbox controllers for PipeWire
+BindsTo=pipewire.service
+After=pipewire.service
+# Not in the login screen's session.
+ConditionUser=!@system
+
+[Service]
+ExecStart=/usr/bin/ruxone-us-audio
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes

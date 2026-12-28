@@ -1,0 +1,46 @@
+#!/usr/bin/make -f
+# SPDX-License-Identifier: GPL-2.0-or-later
+export CARGO_TARGET_DIR = target
+export CARGO_HOME = $(CURDIR)/debian/cargo_home
+
+%:
+	dh $@ --buildsystem=none
+
+override_dh_clean:
+	dh_clean -Xvendor/
+
+override_dh_auto_build:
+	cargo build --frozen --release -p ruxone-usd -p ruxone-us-audio -p ruxoned
+	mkdir -p debian/licenses/ruxone-us debian/licenses/ruxoned
+	scripts/crate-licenses.py ruxone-usd ruxone-us-audio > debian/licenses/ruxone-us/LICENSES-rust.txt
+	scripts/crate-licenses.py ruxoned > debian/licenses/ruxoned/LICENSES-rust.txt
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	cargo test --frozen --workspace
+endif
+
+override_dh_auto_install:
+	$(MAKE) install DESTDIR="$(CURDIR)/debian/ruxone-us"
+	$(MAKE) install-ruxoned DESTDIR="$(CURDIR)/debian/ruxoned"
+	install -Dm644 README.md NOTICE.md debian/licenses/ruxone-us/LICENSES-rust.txt -t "$(CURDIR)/debian/ruxone-us/usr/share/doc/ruxone-us/"
+	install -Dm644 README.md NOTICE.md docs/dbus.md debian/licenses/ruxoned/LICENSES-rust.txt -t "$(CURDIR)/debian/ruxoned/usr/share/doc/ruxoned/"
+	dh_installsysusers
+
+# Headset sound runs only where PipeWire does, so its library is no hard
+# dependency. With one, apt can find that ruxone-us does not fit while ruxoned
+# does, and takes that for the apps, on a PC without a kernel driver for it.
+override_dh_shlibdeps:
+	dh_shlibdeps -Xruxone-us-audio
+	dpkg-shlibdeps -Tdebian/ruxone-us.substvars -paudio -dRecommends -edebian/ruxone-us/usr/bin/ruxone-us-audio
+
+# The unit starts with PipeWire, through the link from make install.
+override_dh_installsystemduser:
+
+# An upgrade never restarts a service that has gamepads: the person does it when
+# no game runs. The postinst scripts start them the first time.
+override_dh_installsystemd:
+	dh_installsystemd -pruxone-us --no-enable --no-start --no-restart-after-upgrade --no-stop-on-upgrade ruxone-us.service
+	dh_installsystemd -pruxoned --no-enable --no-start --no-restart-after-upgrade --no-stop-on-upgrade ruxoned.service
+	# Holds no receiver, so it may restart; stopped on removal.
+	dh_installsystemd --no-enable ruxone-firmware.socket

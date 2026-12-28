@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -e
+
+#DEBHELPER#
+
+# After debhelper's part, which makes the account.
+if [ "$1" = configure ] && [ -e /run/ruxoned.install ]; then
+  rm -f /run/ruxoned.install
+  /usr/lib/ruxone-us/service-setup install ruxoned
+fi

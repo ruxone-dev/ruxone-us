@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Maintainer: ruxone-us maintainers <ruxone.dev@gmail.com>
+pkgname=ruxone-us-git
+pkgver=0.2.0.r0.g0000000
+pkgrel=1
+pkgdesc='Userspace driver for the Xbox Wireless Adapter (development version)'
+url=https://github.com/ruxone-dev/ruxone-us
+arch=('x86_64')
+license=('GPL-2.0-or-later')
+depends=('bash' 'coreutils' 'curl' 'dbus' 'glibc' 'libarchive' 'libgcc' 'libpipewire' 'libusb' 'polkit' 'systemd' 'xone-dongle-firmware')
+install=ruxone-us.install
+makedepends=('cargo' 'clang' 'git' 'python')
+provides=("ruxone-us=$pkgver" 'ruxone-manager1')
+conflicts=('ruxoned' 'ruxone-us' 'xone-dkms' 'xonedo-dkms' 'xonedo-dkms-git' 'xow' 'xow-git')
+# Set RUXONE_US_GIT_SOURCE to a Git URL or file:///absolute/path/to/checkout.
+# Use the approved upstream directly in the AUR copy.
+source=("ruxone-us::git+${RUXONE_US_GIT_SOURCE:-https://github.com/ruxone-dev/ruxone-us.git}")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd ruxone-us
+  local version revision count
+  version=$(sed -n '/^\[package\]/,/^\[/s/^version = "\([^"]*\)"/\1/p' crates/daemon/Cargo.toml)
+  count=$(git rev-list --count HEAD)
+  revision=$(git rev-parse --short HEAD)
+  printf '%s.r%s.g%s\n' "${version//-/.}" "$count" "$revision"
+}
+
+prepare() {
+  cd ruxone-us
+  RUSTUP_TOOLCHAIN=stable cargo fetch --locked --target host-tuple
+}
+
+build() {
+  cd ruxone-us
+  RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target cargo build --frozen --release -p ruxone-usd -p ruxone-us-audio
+  RUSTUP_TOOLCHAIN=stable scripts/crate-licenses.py ruxone-usd ruxone-us-audio > LICENSES-rust.txt
+}
+
+check() {
+  cd ruxone-us
+  RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target cargo test --frozen --workspace
+}
+
+package() {
+  cd ruxone-us
+  make install DESTDIR="$pkgdir"
+  install -Dm644 README.md NOTICE.md -t "$pkgdir/usr/share/doc/ruxone-us/"
+  install -Dm644 LICENSES-rust.txt -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Other programs keep the access they have: Steam Input uses /dev/uinput too.
+# static_node: also before the module is loaded.
+SUBSYSTEM=="misc", KERNEL=="uinput", OWNER="ruxone-us", OPTIONS+="static_node=uinput", TAG+="systemd"
+# For the Chatpad.
+SUBSYSTEM=="misc", KERNEL=="uhid", OWNER="ruxone-us"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="045e", ATTR{idProduct}=="02e6|02f9|02fe|091e", TAG-="uaccess", OWNER:="ruxone-us", GROUP:="ruxone-us", MODE:="0600", TAG+="systemd", ENV{SYSTEMD_WANTS}+="ruxone-us.service"

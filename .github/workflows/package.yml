@@ -1,0 +1,81 @@
+name: Package
+# Builds the package recipes in clean containers and keeps the packages as
+# downloads of the run. They are unsigned test builds, not releases. For
+# a release, by hand (Actions > Package > Run workflow), and in a public
+# repository for a pull request that changes what is packaged; ruxone-tools'
+# ci/run-local.py runs it on your own machine.
+on:
+  # In a public repository minutes are free, so a pull request is built, too.
+  pull_request:
+    paths:
+      - 'packaging/**'
+      - 'scripts/**'
+      - 'Makefile'
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/package.yml'
+  workflow_dispatch:
+  # release.yml publishes the packages of its own run.
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  sources:
+    if: github.event_name != 'pull_request' || github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: mkdir "$RUNNER_TEMP/out" && packaging/ci-build.sh sources "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sources
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 3
+
+  package:
+    needs: sources
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: arch, recipe: arch, image: "library/archlinux:base-devel"}
+          - {name: arch-git, recipe: arch-git, image: "library/archlinux:base-devel"}
+          - {name: arch-ruxoned, recipe: arch-ruxoned, image: "library/archlinux:base-devel"}
+          - {name: fedora-45, recipe: rpm, image: "library/fedora:45"}
+          - {name: opensuse-tumbleweed, recipe: rpm, image: "opensuse/tumbleweed:latest"}
+          - {name: debian-testing, recipe: deb, image: "library/debian:testing"}
+          - {name: ubuntu-26.04, recipe: deb, image: "library/ubuntu:26.04"}
+    steps:
+      # The development recipe counts the commits for its version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sources
+          path: ${{ runner.temp }}/in
+      - name: Build
+        env:
+          IMAGE: docker.io/${{ matrix.image }}
+          RECIPE: ${{ matrix.recipe }}
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/in:/in:ro" -v "$RUNNER_TEMP/out:/out" \
+            "$IMAGE" /src/packaging/ci-build.sh "$RECIPE" /in /out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 3

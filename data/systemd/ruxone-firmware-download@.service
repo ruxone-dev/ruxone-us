@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Part of the RPM package ruxone-firmware only: installing that package is the
+# consent. The instance is the receiver's USB product ID; udev starts it when
+# the receiver appears. The drivers find the file within 5 s.
+[Unit]
+Description=Download firmware for Xbox Wireless receiver 045e:%i
+ConditionPathExists=!/usr/lib/firmware/xone_dongle_%i.bin
+# An image-based system: nothing can be stored there.
+ConditionPathIsReadWrite=/usr/lib/firmware
+# Not waited for at boot; without a network the restarts below try again.
+After=network-online.target
+# Give up after about two and a half hours. Plugging the receiver in or updating
+# the package more than four hours after the first try starts it again, and so
+# does the next boot.
+StartLimitIntervalSec=4h
+StartLimitBurst=20
+
+[Service]
+Type=oneshot
+Restart=on-failure
+RestartSec=15s
+RestartSteps=6
+RestartMaxDelaySec=10min
+# The same two steps and the same sandbox as in ruxone-firmware@.service,
+# which says why. The test of the helper compares them.
+ExecStart=/usr/bin/ruxone-us-firmware-helper fetch
+ExecStartPost=!/usr/bin/ruxone-us-firmware-helper install
+StandardInputText=%i
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=3min
+DynamicUser=yes
+RuntimeDirectory=ruxone-firmware/%i
+UMask=0022
+ReadWritePaths=-/usr/lib/firmware
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryMax=256M
+TasksMax=32
+LimitFSIZE=64M

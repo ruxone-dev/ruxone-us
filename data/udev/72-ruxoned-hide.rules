@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# While ruxoned runs, games use its tuned copy of each gamepad. The kernel's own
+# node is then for the service only, so that they see one pad and not two. The marker
+# files come and go with the service. After 70-uaccess.rules, which adds the
+# tag, and before 73-seat-late.rules, which turns it into access.
+
+# The usual mode, said again for a node that was hidden before: udev leaves the
+# mode and owner alone on a change, and the 0600 would keep masking the player's
+# access.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_JOYSTICK}=="1", SUBSYSTEMS=="ruxone|ruxone_c", OWNER="root", MODE="0660"
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="js*", ENV{ID_INPUT_JOYSTICK}=="1", SUBSYSTEMS=="ruxone|ruxone_c", OWNER="root", MODE="0664"
+
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*|js*", ENV{ID_INPUT_JOYSTICK}=="1", SUBSYSTEMS=="ruxone", TEST=="/run/ruxoned/hide-ruxone", OWNER:="ruxone-us", MODE:="0600", TAG-="uaccess"
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*|js*", ENV{ID_INPUT_JOYSTICK}=="1", SUBSYSTEMS=="ruxone_c", TEST=="/run/ruxoned/hide-ruxone_c", OWNER:="ruxone-us", MODE:="0600", TAG-="uaccess"
+
+# The service announces these nodes again when it hides and shows them.
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*|js*", ENV{ID_INPUT_JOYSTICK}=="1", SUBSYSTEMS=="ruxone|ruxone_c", RUN+="/usr/bin/chown ruxone-us /sys%p/uevent"

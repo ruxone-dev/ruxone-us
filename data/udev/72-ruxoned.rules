@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# OWNER= reaches only /dev, so the sysfs files change owner with RUN+=. The
+# class device has all its files when it is announced. The idle time belongs to
+# the module; its own RUN+=, as an older module has none. So has chatpad.
+ACTION=="add", SUBSYSTEM=="ruxone|ruxone_c", ENV{DEVTYPE}=="receiver", RUN+="/usr/bin/chown ruxone-us /sys%p/pairing /sys%p/device/../power/wakeup", RUN+="/usr/bin/chown ruxone-us /sys/module/$env{SUBSYSTEM}/parameters/idle_timeout", TAG+="systemd", ENV{SYSTEMD_WANTS}+="ruxoned.service"
+ACTION=="add", SUBSYSTEM=="ruxone|ruxone_c", ENV{DEVTYPE}=="controller", RUN+="/usr/bin/chown ruxone-us /sys%p/serial /sys%p/trigger_rumble /sys%p/rumble_strength /sys%p/test_rumble /sys%p/rumble_triggers /sys%p/disconnect", RUN+="/usr/bin/chown ruxone-us /sys%p/chatpad"
+ACTION=="add", SUBSYSTEM=="leds", SUBSYSTEMS=="ruxone|ruxone_c", RUN+="/usr/bin/chown ruxone-us /sys%p/brightness /sys%p/mode"
+
+# For the tuned copies. static_node: also before the module is loaded.
+SUBSYSTEM=="misc", KERNEL=="uinput", OWNER="ruxone-us", OPTIONS+="static_node=uinput"

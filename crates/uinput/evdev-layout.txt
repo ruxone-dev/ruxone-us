@@ -1,0 +1,46 @@
+# evdev identity and layout of a gamepad (ruxone-us crates/uinput).
+# Generated; regenerate with: RUXONE_BLESS=1 cargo test -p ruxone-uinput layout
+# Lines: identity <field> <value> | <group> key <code> <name> |
+# <group> abs <code> <name> <min> <max> <fuzz> <flat> | <group> ff <code> <name>
+# A gamepad has group base, plus share or not, plus at most one of elite,
+# elite2, adaptive. vendor, product and version (firmware major << 8 | minor)
+# come from the controller's announce.
+identity name Microsoft Xbox Controller
+identity bus 0x0006
+base key 0x130 BTN_A
+base key 0x131 BTN_B
+base key 0x133 BTN_X
+base key 0x134 BTN_Y
+base key 0x136 BTN_TL
+base key 0x137 BTN_TR
+base key 0x13a BTN_SELECT
+base key 0x13b BTN_START
+base key 0x13c BTN_MODE
+base key 0x13d BTN_THUMBL
+base key 0x13e BTN_THUMBR
+base abs 0x00 ABS_X -32768 32767 16 128
+base abs 0x01 ABS_Y -32768 32767 16 128
+base abs 0x02 ABS_Z 0 1023 0 0
+base abs 0x03 ABS_RX -32768 32767 16 128
+base abs 0x04 ABS_RY -32768 32767 16 128
+base abs 0x05 ABS_RZ 0 1023 0 0
+base abs 0x10 ABS_HAT0X -1 1 0 0
+base abs 0x11 ABS_HAT0Y -1 1 0 0
+base ff 0x50 FF_RUMBLE
+base ff 0x51 FF_PERIODIC
+base ff 0x58 FF_SQUARE
+base ff 0x59 FF_TRIANGLE
+base ff 0x5a FF_SINE
+base ff 0x60 FF_GAIN
+share key 0x0a7 KEY_RECORD
+elite key 0x224 BTN_GRIPL
+elite key 0x225 BTN_GRIPR
+elite key 0x226 BTN_GRIPL2
+elite key 0x227 BTN_GRIPR2
+elite abs 0x21 ABS_PROFILE 0 1 0 0
+elite2 key 0x224 BTN_GRIPL
+elite2 key 0x225 BTN_GRIPR
+elite2 key 0x226 BTN_GRIPL2
+elite2 key 0x227 BTN_GRIPR2
+elite2 abs 0x21 ABS_PROFILE 0 3 0 0
+adaptive abs 0x21 ABS_PROFILE 0 3 0 0

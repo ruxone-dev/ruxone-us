@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- org.ruxone.Manager1 actions (ruxone-us docs/dbus.md). Install to
+     /usr/share/polkit-1/actions/. The active local user may pair, test,
+     rename, disconnect and tune; others need an administrator. Only that
+     user may use headsets, which have microphones. Firmware
+     and wake changes and letting a Chatpad type always need an administrator. Each action names the service
+     account as its owner: polkit answers an unprivileged service about its
+     callers only for actions it owns. -->
+<policyconfig>
+  <vendor>ruxone</vendor>
+
+  <action id="org.ruxone.read">
+    <description>Read the status of Xbox wireless receivers and controllers</description>
+    <message>Authentication is required to read the controller status</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ruxone-us</annotate>
+  </action>
+
+  <action id="org.ruxone.pair">
+    <description>Pair Xbox controllers with a wireless receiver</description>
+    <message>Authentication is required to pair a controller</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ruxone-us</annotate>
+  </action>
+
+  <action id="org.ruxone.disconnect">
+    <description>Disconnect an Xbox controller</description>
+    <message>Authentication is required to disconnect a controller</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ruxone-us</annotate>
+  </action>
+
+  <action id="org.ruxone.rename">
+    <description>Rename an Xbox controller</description>
+    <message>Authentication is required to rename a controller</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ruxone-us</annotate>
+  </action>
+
+  <action id="org.ruxone.test">
+    <description>Test an Xbox controller's rumble</description>
+    <message>Authentication is required to test a controller</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ruxone-us</annotate>
+  </action>
+
+  <action id="org.ruxone.tune">
+    <description>Change the settings of an Xbox controller</description>
+    <message>Authentication is required to change controller settings</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ruxone-us</annotate>
+  </action>
+
+  <action id="org.ruxone.wake">
+    <description>Choose whether Xbox controllers may wake the computer</description>
+    <message>Authentication is required to change controller wake</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ruxone-us</annotate>
+  </action>
+
+  <action id="org.ruxone.chatpad">
+    <description>Let the Chatpad keyboard on an Xbox controller type</description>
+    <message>Authentication is required to let a Chatpad on this controller type on the computer</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ruxone-us</annotate>
+  </action>
+
+  <action id="org.ruxone.sound">
+    <description>Use the headset on an Xbox controller</description>
+    <message>Authentication is required to use a controller's headset</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ruxone-us</annotate>
+  </action>
+
+  <action id="org.ruxone.firmware">
+    <description>Download and install the Xbox wireless receiver firmware</description>
+    <message>Authentication is required to install the receiver firmware from Microsoft</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ruxone-us</annotate>
+  </action>
+</policyconfig>

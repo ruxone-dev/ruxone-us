@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+post_install() {
+  usr/lib/ruxone-us/service-setup install ruxone-us
+}
+
+pre_remove() {
+  usr/lib/ruxone-us/service-setup remove ruxone-us
+}

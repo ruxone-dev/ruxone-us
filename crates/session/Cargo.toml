@@ -1,0 +1,29 @@
+[package]
+name = "ruxone-session"
+description = "ruxone-us runtime: receiver session, firmware load, GIP clients, uinput pads"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+libc = "0.2"
+getrandom = { version = "0.4", features = ["sys_rng"] }
+rand_core = { version = "0.10", default-features = false }
+hmac = { version = "0.13", default-features = false }
+sha2 = { version = "0.11", default-features = false }
+ruxone-auth = { path = "../auth" }
+ruxone-controller = { path = "../controller" }
+ruxone-firmware = { path = "../firmware" }
+ruxone-mt76 = { path = "../mt76" }
+ruxone-protocol = { path = "../protocol" }
+ruxone-radio = { path = "../radio" }
+ruxone-transport-usb = { path = "../transport-usb" }
+ruxone-uinput = { path = "../uinput" }
+
+[dev-dependencies]
+ruxone-fixtures = { path = "../fixtures" }
+ruxone-ipc = { path = "../ipc" }
+ruxone-auth = { path = "../auth", features = ["test-support"] }
+
+[lints]
+workspace = true

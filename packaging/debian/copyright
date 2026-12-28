@@ -1,0 +1,8 @@
+Upstream: ruxone-us contributors and upstream authors listed in NOTICE.md.
+
+The project is licensed under the GNU General Public License, version 2 or
+(at your option) any later version. Debian systems provide the license text
+in /usr/share/common-licenses/GPL-2.
+
+See NOTICE.md in this directory for provenance, and LICENSES-rust.txt for the
+licences and copyright notices of the Rust libraries built into the programs.

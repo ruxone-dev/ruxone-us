@@ -1,0 +1,11 @@
+/target/
+/firmware/
+/captures/
+*.bin
+*.cab
+*.pcap
+*.pcapng
+*.jsonl
+*.log
+ruxone-report-*.md
+__pycache__/

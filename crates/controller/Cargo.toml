@@ -1,0 +1,11 @@
+[package]
+name = "ruxone-controller"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ruxone-protocol = { path = "../protocol" }
+
+[lints]
+workspace = true

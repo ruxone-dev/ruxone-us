@@ -1,0 +1,63 @@
+# Settings of scripts/release.py.
+
+# What was tested on hardware; the release notes link to it.
+tested = "docs/compatibility.md"
+
+# The downloads of the Package workflow that become files of the GitHub
+# release. Leave one out here to stop publishing it. Its
+# job must still pass, unless its line in package.yml goes, too.
+publish = ["sources", "arch", "arch-ruxoned", "fedora-45", "opensuse-tumbleweed", "debian-testing", "ubuntu-26.04"]
+
+# Every place with the release version, as the first group of the pattern. A
+# new package recipe adds its line here. `count`: number of matches, default 1.
+[[version]]
+path = "crates/daemon/Cargo.toml"
+pattern = '^version = "([^"]+)"$'
+
+[[version]]
+path = "crates/audio/Cargo.toml"
+pattern = '^version = "([^"]+)"$'
+
+[[version]]
+path = "crates/kernel-manager/Cargo.toml"
+pattern = '^version = "([^"]+)"$'
+
+[[version]]
+path = "Cargo.lock"
+pattern = '^name = "(?:ruxone-usd|ruxone-us-audio|ruxoned)"\nversion = "([^"]+)"$'
+count = 3
+
+[[version]]
+path = "packaging/arch/ruxone-us/PKGBUILD"
+pattern = '^pkgver=(.+)$'
+
+[[version]]
+path = "packaging/arch/ruxoned/PKGBUILD"
+pattern = '^pkgver=(.+)$'
+
+[[version]]
+path = "packaging/arch/ruxone-us-git/PKGBUILD"
+pattern = '^pkgver=(.+)\.r0\.g0000000$'
+
+[[version]]
+path = "packaging/rpm/ruxone-us.spec"
+pattern = '^Version: +(.+)$'
+
+[[version]]
+path = "packaging/rpm/ruxone-us.spec"
+pattern = '^\* .+ - (.+)-1$'
+
+[[version]]
+path = "packaging/debian/changelog"
+pattern = '^ruxone-us \((.+)-1\)'
+
+# Dates of the packages' own changelogs, which only point to CHANGELOG.md.
+[[date]]
+path = "packaging/rpm/ruxone-us.spec"
+pattern = '^\* (\w{3} \w{3} \d\d \d{4}) '
+format = "%a %b %d %Y"
+
+[[date]]
+path = "packaging/debian/changelog"
+pattern = '^ -- .+>  (.+)$'
+format = "%a, %d %b %Y %H:%M:%S +0000"

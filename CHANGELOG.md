@@ -1,0 +1,40 @@
+# Changelog
+
+## Unreleased
+
+The first release. It is experimental. "Tested" means with one `045e:02fe` receiver, an Xbox One and a Series S controller, in a virtual machine and on one PC; an entry that names one controller was tried with that one only.
+
+Before you install it, switch off Linux's Wi-Fi driver `mt76x2u`, which otherwise takes the receivers `045e:02fe` and `045e:02e6`, and remove or switch off other drivers for the receiver. No package does this for you; the README has the steps, and the package shows those for `mt76x2u` when you install it. The battery level shows in ruxone-apps, not on the desktop.
+
+- Drive Microsoft's Xbox Wireless receivers from a userspace systemd service: `045e:02fe` (tested), or `02e6`, `02f9`, `091e` (hardware-unverified). Several receivers side by side, and more than two controllers at once, are hardware-unverified. The source installer verifies the firmware and starts the service when the adapter is present. It also supports later hotplug.
+- Pair within 60 seconds from the receiver button or the apps. An Xbox One and a Series S controller gave separate input and rumble at once and reconnected after a restart of the service (tested).
+- While pairing, ignore controllers that call another receiver nearby, as the kernel drivers do (simulated only, hardware-unverified).
+- Select the startup channel using measured load. Expose status, stable controller IDs, pairing, rumble, power-off and Guide LED control via D-Bus.
+- Install missing receiver firmware from the desktop app: `InstallFirmware` on D-Bus (minor version 12), after Microsoft's terms were accepted and an administrator password was given. A separate unit downloads it without rights and installs only the file with the pinned hash (tested on one PC, and with ruxone-c on one laptop).
+- Switch controllers off when the PC sleeps or powers off (tested), and when nobody used them for 15 minutes (tested with one minute).
+- Let a controller's Guide button wake the PC. On by default, with a stored opt-out (`SetControllerWake` on D-Bus). Tested on one PC with either controller.
+- Show headsets on controllers as PipeWire devices. Tested on the 3.5 mm jack; other headsets are hardware-unverified. A wireless headset whose authentication fails plays without encryption, with its microphone off: somebody nearby could listen in.
+- Keep the volume and mute of a headset and of the sound settings the same, and follow a headset's balance between game and chat. Volume and mute from the sound settings are tested on the Xbox One's 3.5 mm jack; the rest is hardware-unverified.
+- Use a Chatpad on a controller as a keyboard (hardware-unverified). It is off until you switch it on for one controller, because somebody nearby could imitate a Chatpad and type.
+- Play the Rock Band 4 Stratocaster, Jaguar and drum kit that connect to Microsoft's receiver (hardware-unverified).
+- Use arcade sticks and racing wheels that connect to Microsoft's receiver; wheels without force feedback (hardware-unverified, and no such device is known).
+- Optionally play a game's rumble on the triggers too (off by default). Tested on the Xbox One and Series S.
+- Give a chosen receiver another radio address (`/etc/ruxone-us/receiver-addresses`), for counterfeit receivers that share one, and warn about a known shared address (tested on a genuine receiver, hardware-unverified on counterfeit ones).
+- Offer tuning, profiles and button remapping for the kernel drivers' gamepads through `ruxoned` (tested with ruxone and ruxone-c and a Series S, in a VM, on one laptop and on one PC), and the input preview (hardware-unverified with ruxone-c).
+- Step back when a kernel driver for Xbox controllers (ruxone, ruxone-c, xone) has the receiver, and name the driver that has it (tested with ruxone and ruxone-c in a VM; hardware-unverified with xone).
+- Play periodic force-feedback effects (sine, square, triangle) as rumble, as the kernel drivers do, so games that use them rumble too (a sine tested on a Series S; square and triangle hardware-unverified).
+- List what the running driver supports on D-Bus (`Features`, minor version 10), so apps can hide what is missing.
+- Show which controller is which: `Identify` on D-Bus (minor version 11) rumbles one and blinks its Guide light for 3 s, then its light is as before (tested).
+- Keep controller IDs, names and settings when changing between ruxone-us and a kernel driver (tested in a VM and on one PC).
+- Run `ruxoned` without root rights, as the `ruxone-us` account (tested with ruxone and ruxone-c).
+- Packages for Arch, Fedora, openSUSE and Debian/Ubuntu. They are not signed.
+- Fedora and openSUSE: the package `ruxone-firmware`, which `ruxone-us` and `ruxoned` recommend, downloads the firmware for a plugged-in receiver without a question, as `xone-dongle-firmware` does on Arch. Microsoft's Terms of Use apply; to leave it out, install without recommended packages (tested with a real receiver on one laptop with Fedora; on openSUSE only the installation was tried, not the download).
+- Add packages for `ruxoned`, the settings service of the kernel drivers. Both service packages make a receiver that is plugged in already work without a reboot, never restart the service in an upgrade, and stop it when they are removed. Tested with a real receiver: the Arch packages on one PC, and on one laptop the packages of `ruxoned` for Fedora (SELinux enforcing), Arch and Ubuntu 26.10. The rest only in virtual machines with a simulated receiver, Debian only in a container.
+- Leave other programs, such as Steam Input, their access to `/dev/uinput` (tried with Steam and one game on one PC).
+- Ask during installation whether the user accepts Microsoft's terms and download the firmware then (source installer, and the Debian and Ubuntu package). `--accept-terms` is no longer required; without an answer the driver is installed without the firmware.
+- Add `scripts/uninstall.sh` for source installs: it keeps controller state and firmware unless asked (`--purge`, `--firmware`).
+- Move connected controllers to a quieter channel when theirs gets crowded (tested on a really busy channel).
+- Change stick and trigger tuning, rumble strength and buttons, and keep several profiles for each controller (tuning tested with both controllers, the rest with a Series S).
+- Show the full firmware and hardware version of a controller (tested).
+
+Known limit: a controller whose authentication fails gets its gamepad, but an Xbox One and a Series S left after about 9 seconds and came back.

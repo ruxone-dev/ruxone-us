@@ -1,0 +1,7 @@
+# Markdown only, see scripts/lint-md.sh.
+# One line per paragraph or list item, however long.
+proseWrap: never
+# Tables are only padded if they fit this width, so this never pads them.
+printWidth: 1
+# Leave code blocks and front matter alone.
+embeddedLanguageFormatting: "off"

@@ -1,0 +1,14 @@
+Template: ruxone-us/accept-firmware-terms
+Type: boolean
+Default: false
+Description: Accept Microsoft's Terms of Use and download the receiver firmware?
+ The Xbox Wireless receiver needs firmware from Microsoft. It is not part of
+ this package, but can be downloaded from Microsoft now. Microsoft's Terms of
+ Use apply to it:
+ .
+ https://www.microsoft.com/en-us/legal/terms-of-use
+ .
+ Without the firmware the receiver does not work. You can also accept the
+ terms and download it later:
+ .
+ sudo ruxone-us-fetch-firmware --accept-terms

@@ -1,0 +1,87 @@
+name: Release
+# Publishes the version that a "chore: release" pull request prepared: when the
+# top section of CHANGELOG.md has a version without a tag, the checks run,
+# the packages are built and tested, and only then the tag and the GitHub release are made. On
+# every other push only the first job runs. If a check or a build fails, nothing is
+# published: re-run it, or merge a fix, which tries again.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One after the other: a push during a release waits, and then finds the tag.
+concurrency:
+  group: release
+  queue: max
+
+jobs:
+  plan:
+    # A fork has no tags at first and would publish releases of its own.
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        run: |
+          scripts/release.py check
+          version=$(scripts/release.py pending)
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "To release: ${version:-nothing}"
+      # Here and not in "publish", so that git-cliff never runs with its rights.
+      - if: steps.plan.outputs.version != ''
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: scripts/release.py notes "$VERSION" >"$RUNNER_TEMP/notes.md"
+      - if: steps.plan.outputs.version != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: ${{ runner.temp }}/notes.md
+          retention-days: 3
+
+  # Check also runs for the push, but nothing would wait for that run.
+  check:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    uses: ./.github/workflows/check.yml
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    uses: ./.github/workflows/package.yml
+
+  publish:
+    needs: [plan, check, build]
+    runs-on: ubuntu-latest
+    # Waits until the maintainer approves it on the page of the run.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/in
+      - name: Make the tag and the GitHub release
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --silent 2>/dev/null; then
+            echo "::notice::v$VERSION exists already; nothing to do."
+            exit 0
+          fi
+          scripts/release.py collect "$RUNNER_TEMP/in" "$RUNNER_TEMP/out"
+          # Uploads to a draft first; the tag appears when everything is there.
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" \
+            --notes-file "$RUNNER_TEMP/in/notes/notes.md" "$RUNNER_TEMP"/out/*

@@ -1,0 +1,27 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -e
+. /usr/share/debconf/confmodule
+
+# Nobody answers in an unattended installation: the default is no.
+if [ "$1" = configure ] && ! ls /usr/lib/firmware/xone_dongle_*.bin >/dev/null 2>&1; then
+  db_get ruxone-us/accept-firmware-terms || RET=false
+  accepted=$RET
+  if [ "$accepted" = true ] && ruxone-us-fetch-firmware --accept-terms >&2; then
+    :
+  else
+    # A failed download must not fail the installation.
+    echo 'The receiver firmware is missing or incomplete. To accept the terms' >&2
+    echo 'https://www.microsoft.com/en-us/legal/terms-of-use and download it, run' >&2
+    echo '  sudo ruxone-us-fetch-firmware --accept-terms' >&2
+  fi
+fi
+db_stop
+
+#DEBHELPER#
+
+# After debhelper's part, which makes the account.
+if [ "$1" = configure ] && [ -e /run/ruxone-us.install ]; then
+  rm -f /run/ruxone-us.install
+  /usr/lib/ruxone-us/service-setup install ruxone-us
+fi

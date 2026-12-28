@@ -1,0 +1,15 @@
+# Keeps the pinned actions up to date. Known holes in the Rust crates are
+# reported by Dependabot alerts, a setting of the repository.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ['*']

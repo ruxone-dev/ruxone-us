@@ -1,0 +1,7 @@
+config:
+  # Line length: Prettier keeps each paragraph on one line.
+  MD013: false
+  # First line a heading: not in GitHub templates.
+  MD041: false
+  # Table spacing: Prettier's job.
+  MD060: false

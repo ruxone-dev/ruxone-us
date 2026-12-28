@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -e
+
+if [ "$1" = remove ]; then
+  /usr/lib/ruxone-us/service-setup remove ruxone-us
+fi
+
+#DEBHELPER#
