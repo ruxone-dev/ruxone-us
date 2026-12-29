@@ -926,8 +926,7 @@ impl GipClient {
         rng: &mut impl CryptoRng,
     ) -> Result<(Vec<GipOut>, Vec<String>), String> {
         let (mut outgoing, mut actions) = (Vec::new(), Vec::new());
-        let waits = matches!(self.class, DeviceClass::Gamepad | DeviceClass::Headset)
-            && !self.gave_up
+        let waits = !self.gave_up
             && matches!(
                 self.stage,
                 GipStage::PowerAndLedSent | GipStage::AuthStarted | GipStage::AuthFailed
@@ -2130,6 +2129,27 @@ pub(crate) mod tests {
         // Only the last exchange is dropped, once.
         assert!(at(&mut state, now + AUTH_WAIT * 9).0.is_empty());
         assert!(at(&mut state, now + AUTH_WAIT * 18).1.is_empty());
+    }
+
+    /// A guitar, stick or wheel is asked again too, but not used without.
+    #[test]
+    fn others_without_keep_alives_are_asked_again() {
+        let mut state = GipClient::new().unwrap_or_else(|e| panic!("{e}"));
+        gip_step(&mut state, &series_s_announce());
+        gip_step(
+            &mut state,
+            &accessory_identify(0, "MadCatz.Xbox.Guitar.Jaguar"),
+        );
+        let mut rng = ruxone_auth::testing::TestRng(1);
+        let mut now = Instant::now();
+        for attempt in 1..=AUTH_ATTEMPTS + 2 {
+            now += AUTH_WAIT;
+            let (out, _) = state
+                .auth_timeout(now, &mut rng)
+                .unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(out.len(), usize::from(attempt <= AUTH_ATTEMPTS));
+        }
+        assert_eq!(state.stage(), GipStage::AuthFailed);
     }
 
     /// The LucidSound LS35X announces itself twice within a few ms (xone).
