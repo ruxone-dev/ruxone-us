@@ -405,8 +405,10 @@ if __name__ == "__main__":
     if len(sys.argv) == 1:
         build = sp.check_output(["cargo", "test", "--offline", "-p", "ruxoned", "--no-run",
                                  "--message-format=json"], cwd=ROOT, text=True)
+        # Cargo also builds the program itself, in any order, for the tests in tests/.
         binary = next(m["executable"] for m in map(json.loads, build.splitlines())
-                      if m.get("executable") and m["target"]["name"] == "ruxoned")
+                      if m.get("executable") and m["target"]["name"] == "ruxoned"
+                      and m["profile"]["test"])
         sp.run(["dbus-run-session", "--", sys.executable, __file__, binary], check=True)
     else:
         for backend in ("ruxone", "ruxone_c"):
