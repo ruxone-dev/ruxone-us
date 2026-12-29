@@ -68,7 +68,7 @@ if package=$(package_of /usr/bin/ruxone-usd); then
   exit 1
 fi
 
-for tool in make systemctl; do
+for tool in make systemctl systemd-tmpfiles; do
   command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 2; }
 done
 if ((EUID != 0)) && [[ $dry_run == no ]]; then
@@ -92,6 +92,11 @@ fi
 # Also when it waits to restart after a failure, which is not "active".
 if [[ $(systemctl show --property=LoadState --value ruxone-us.service 2>/dev/null) == loaded ]]; then
   as_root systemctl stop ruxone-us.service
+fi
+if getent group ruxone-us >/dev/null; then
+  as_root systemd-tmpfiles --create - <<'UHID_ACL'
+a+ /dev/uhid - - - - g:ruxone-us:---
+UHID_ACL
 fi
 # ruxoned uses it too and then keeps it.
 if [[ ! -e $ruxoned && $(systemctl show --property=LoadState --value ruxone-firmware.socket 2>/dev/null) == loaded ]]; then

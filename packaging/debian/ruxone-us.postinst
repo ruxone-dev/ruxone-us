@@ -20,6 +20,10 @@ db_stop
 
 #DEBHELPER#
 
+if [ "$1" = configure ]; then
+  systemd-tmpfiles --create /usr/lib/tmpfiles.d/ruxone-us.conf || true
+fi
+
 # After debhelper's part, which makes the account.
 if [ "$1" = configure ] && [ -e /run/ruxone-us.install ]; then
   rm -f /run/ruxone-us.install

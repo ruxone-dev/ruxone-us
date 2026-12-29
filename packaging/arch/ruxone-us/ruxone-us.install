@@ -3,6 +3,10 @@ post_install() {
   usr/lib/ruxone-us/service-setup install ruxone-us
 }
 
+post_upgrade() {
+  usr/bin/systemd-tmpfiles --create /usr/lib/tmpfiles.d/ruxone-us.conf
+}
+
 pre_remove() {
   usr/lib/ruxone-us/service-setup remove ruxone-us
 }

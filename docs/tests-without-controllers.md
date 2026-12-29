@@ -24,3 +24,7 @@ Tests of ruxone-us with recorded data, simulated controllers or a simulated rece
 ## When a message does not get through
 
 Unit tests with a fake receiver that refuses single commands, and simulated controllers: a power-off that fails once and one that always fails, a Guide light, a removal, the receiver's light, both ends of a pairing window, the motors of a controller that leaves, and an arcade stick that holds a button before its input device exists. **Hardware-unverified:** a real receiver was not seen refusing any of them.
+
+## UHID permissions
+
+The script tests stage `make install` in a temporary directory and run the installed udev rule's `systemd-tmpfiles` command against that directory, with root ownership mapped to the unprivileged test user and a fixture service group. The service group gets read/write access, the owning group and existing ACL entries remain, and removing a session user's ACL does not remove the service grant. Applying it twice is harmless; a private file stays inaccessible to the owning group and other users. A missing UHID node does not fail setup. Package and source removal revoke the service-group grant without removing other ACL entries, and `make uninstall` removes the tmpfiles configuration. These tests need the `acl` package for inspection, not at runtime, and do not touch `/dev/uhid` or an active driver.

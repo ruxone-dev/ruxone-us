@@ -195,6 +195,7 @@ CARGO_TARGET_DIR=target cargo test --frozen --workspace
 
 %post
 systemd-sysusers %{_sysusersdir}/ruxone-us.conf
+%{_bindir}/systemd-tmpfiles --create %{_tmpfilesdir}/ruxone-us.conf || :
 %service_add_post ruxone-us.service ruxone-firmware.socket
 if [ "$1" -eq 1 ]; then %{_prefix}/lib/ruxone-us/service-setup install ruxone-us; fi
 %if %{without firmware}
@@ -236,6 +237,7 @@ if [ "$1" -eq 0 ]; then %{_prefix}/lib/ruxone-us/service-setup remove ruxoned; f
 %else
 %post
 %systemd_post ruxone-us.service ruxone-firmware.socket
+%{_bindir}/systemd-tmpfiles --create %{_tmpfilesdir}/ruxone-us.conf || :
 if [ "$1" -eq 1 ]; then %{_prefix}/lib/ruxone-us/service-setup install ruxone-us; fi
 %if %{without firmware}
 if [ "$1" -eq 1 ] && ! ls %{_prefix}/lib/firmware/xone_dongle_*.bin >/dev/null 2>&1; then
@@ -317,6 +319,7 @@ fi
 %dir %{_userunitdir}/pipewire.service.wants
 %{_userunitdir}/pipewire.service.wants/ruxone-us-audio.service
 %{_udevrulesdir}/72-ruxone-us.rules
+%{_tmpfilesdir}/ruxone-us.conf
 %{_sysusersdir}/ruxone-us.conf
 %{_modulesloaddir}/ruxone-us.conf
 %{_datadir}/dbus-1/system.d/org.ruxone.Manager1.conf
