@@ -745,8 +745,12 @@ fn main() -> ExitCode {
                 }
             };
         }
+        Some("--version" | "-V") => {
+            println!("ruxoned {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
         Some(_) => {
-            eprintln!("usage: ruxoned [--reveal]");
+            eprintln!("usage: ruxoned [--reveal|--version]");
             return ExitCode::from(exit::USAGE);
         }
     }

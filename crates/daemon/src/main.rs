@@ -62,8 +62,9 @@ const USAGE: &str = "usage: ruxone-usd [--firmware PATH] [--pair SECONDS] [--sta
                   [--channel N|auto [--prefer N]] [--address-file PATH] [--debug-log PATH]
                   [--controller-wake|--no-controller-wake] [--idle-power-off MINUTES] [--once]
                   [--test-auth-fail]
+       ruxone-usd --help|--version
   Drives every Xbox Wireless receiver plugged in (045e:02fe, 02e6, 02f9 or 091e;
-  only one 02fe is tested on hardware): one gamepad per controller. Each receiver
+  02fe and 02e6 were tried on hardware): one gamepad per controller. Each receiver
   gets its own channel while a quiet one is free; status lines start with its
   name (receiver0, receiver1, ...).
   --firmware PATH   Microsoft's firmware for the receiver (default
@@ -1284,6 +1285,10 @@ fn main() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     if matches!(args.as_slice(), ["--help"] | ["-h"]) {
         println!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
+    if matches!(args.as_slice(), ["--version"] | ["-V"]) {
+        println!("ruxone-usd {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
     let options = match parse_args(&args) {
