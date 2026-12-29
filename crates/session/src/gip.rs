@@ -465,6 +465,13 @@ impl GipClient {
         self.pad.as_ref().and_then(Gamepad::raw_sticks)
     }
 
+    /// Let go of all controls: no more input is coming.
+    pub(crate) fn release(&mut self) -> Vec<InputChange> {
+        self.pad
+            .as_mut()
+            .map_or_else(Vec::new, |pad| pad.release().as_slice().to_vec())
+    }
+
     /// Whether its controls were used since the last call or are held.
     pub(crate) fn take_used(&mut self) -> bool {
         self.pad.as_mut().is_some_and(Gamepad::take_used)

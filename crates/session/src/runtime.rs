@@ -4499,6 +4499,34 @@ mod tests {
         assert_eq!(session.status().controllers.len(), 1);
     }
 
+    /// What the controller holds as it is switched off is let go, since its
+    /// frames are ignored from then on.
+    #[test]
+    fn held_buttons_are_released_at_power_off() {
+        let mut io = RecIo::default();
+        let log = test_log();
+        let mut session = session_with(&mut io, &log, 1, true);
+        create_pad(&mut io, &log, &mut session, 1);
+        if let Some(gip) = &mut session.gip[0] {
+            gip.set_test_gamepad(Gamepad::new(Features::default()));
+        }
+        // A, the left trigger and the left stick.
+        let mut frame = [0u8; 4 + 14];
+        frame[..5].copy_from_slice(&[0x20, 0, 5, 14, 0x10]);
+        (frame[6], frame[11]) = (200, 0x40);
+        handle_gip(&mut io, &log, &mut session, 1, &frame).unwrap_or_else(|e| panic!("{e}"));
+        let control = controlled(&mut session);
+        control.push(Request::Disconnect(1));
+        serve_control(&mut io, &log, &mut session);
+        let pads = created_pads();
+        let mut held = std::collections::BTreeMap::new();
+        for change in pads[0].1.borrow().emitted.iter().flatten() {
+            held.insert((change.kind, change.code), change.value);
+        }
+        assert!(held.len() >= 3, "{held:?}");
+        assert!(held.values().all(|&value| value == 0), "{held:?}");
+    }
+
     /// As if nobody had touched any controller for `minutes` minutes.
     fn leave_alone(session: &mut Session<FakePad>, minutes: u32) {
         for idle in session.control.idle.values_mut() {
