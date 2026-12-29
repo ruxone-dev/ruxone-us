@@ -24,7 +24,7 @@ if ((EUID == 0)); then
 fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-for tool in cargo make sudo systemctl systemd-sysusers busctl udevadm sha256sum curl bsdtar; do
+for tool in cargo make sudo systemctl systemd-sysusers systemd-tmpfiles busctl udevadm sha256sum curl bsdtar; do
   command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 2; }
 done
 if ! systemctl show --property=Version --value >/dev/null; then

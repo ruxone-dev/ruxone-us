@@ -32,6 +32,10 @@ This page is about the userspace driver `ruxone-usd`. The two exceptions are at 
 
 Native runs cover a manually started daemon and the source-installed service on Arch Linux. Other receiver models and Elite or Adaptive controllers remain untested. See [Installed userspace service](hardware-results.md#installed-userspace-service).
 
+## Coexistence with Bluetooth input
+
+[Issue #3](https://github.com/ruxone-dev/ruxone-us/issues/3) records an AnnePro2 keyboard that connected but had no input device on CachyOS, kernel 7.4.0-6-cachyos, BlueZ 5.88. The UHID ownership rule left a capability-restricted `bluetoothd` without device access. Adding an explicit root read/write ACL and restarting Bluetooth restored keyboard registration. The permanent rule instead keeps root ownership and grants access to the Ruxone service group, because logind may remove named user ACLs during session changes. Automated tests use temporary files only ([fixture evidence](tests-without-controllers.md#uhid-permissions)). Actual typing, a reboot with the permanent rule, and concurrent Ruxone Chatpad operation were not verified.
+
 ## Matrix
 
 | Receiver | Xbox One | Series S | Elite | Adaptive | Controller wake |

@@ -16,7 +16,7 @@ If the firmware is missing, it asks whether you accept the [Microsoft Terms of U
 
 The script builds the daemon, verifies or downloads the firmware, and uses `sudo` for system setup. It activates the service if the receiver is already plugged in. Otherwise plug in the receiver when convenient. udev starts `ruxone-us.service` when a receiver appears and systemd stops it when the last one is removed. Check it with `systemctl status ruxone-us.service` and `journalctl -u ruxone-us.service`. With `ruxonectl` from ruxone-apps installed, use `ruxonectl status` to see the receiver and `ruxonectl pair` to open a pairing window. The receiver's button also opens a 60-second pairing window.
 
-The system account `ruxone-us` owns the receiver's device node, with mode `0600`. It also owns `/dev/uinput`, for the gamepads, and `/dev/uhid`, for the Chatpad ([off by default](usage.md#chatpad)). Other programs keep the access that the distribution gives them to these two, so tools that create virtual devices themselves, such as Steam Input, still can (tried with Steam and one game on one PC). Games use the virtual gamepads' normal input device permissions. The service keeps its controller ID key and names in `/var/lib/ruxone-us`. Existing state in that directory moves to the service account when the unit first starts.
+The system account `ruxone-us` owns the receiver's device node, with mode `0600`, and `/dev/uinput`, for the gamepads. `/dev/uhid`, for the Chatpad ([off by default](usage.md#chatpad)), stays owned by root so services such as BlueZ that lack `CAP_DAC_OVERRIDE` can still create Bluetooth input devices. The UHID rule uses `systemd-tmpfiles` to append a read/write ACL for the service's `ruxone-us` group; unlike a named user ACL, this survives logind's session ACL refreshes. The tmpfiles configuration also restores root ownership when upgrading from the old rule. Other group permissions and existing ACL entries are retained rather than making the device world-writable. Tools that create virtual devices themselves, such as Steam Input, keep the access that the distribution gives them (tried with Steam and one game on one PC). Games use the virtual gamepads' normal input device permissions. The service keeps its controller ID key and names in `/var/lib/ruxone-us`. Existing state in that directory moves to the service account when the unit first starts.
 
 `make install DESTDIR=/path/to/staging` stages these files for packaging.
 
@@ -28,6 +28,7 @@ The system account `ruxone-us` owns the receiver's device node, with mode `0600`
 | `/usr/lib/systemd/system/ruxone-us.service` | Hotplug service |
 | `/usr/bin/ruxone-us-audio`, `/usr/lib/systemd/user/ruxone-us-audio.service` and a link in `pipewire.service.wants` | Headset sound, started with PipeWire |
 | `/usr/lib/udev/rules.d/72-ruxone-us.rules` | Device permissions and activation |
+| `/usr/lib/tmpfiles.d/ruxone-us.conf` | Keeps UHID root-owned and grants access to the service group without replacing existing ACL entries |
 | `/usr/lib/sysusers.d/ruxone-us.conf` | Dedicated system account |
 | `/usr/lib/modules-load.d/ruxone-us.conf` | Loads `uinput` and `uhid` at boot |
 | `/usr/share/dbus-1/system.d/org.ruxone.Manager1.conf` | D-Bus policy |
@@ -77,7 +78,7 @@ Run the uninstaller from the same checkout as your regular user. It uses `sudo` 
 ./scripts/uninstall.sh
 ```
 
-It stops the service and the headset sound of your session (other sessions stop theirs at the next login), removes the installed paths above (`make uninstall`; the firmware download, D-Bus, polkit and account files stay while `/usr/bin/ruxoned` is installed, which uses them too), reloads systemd, D-Bus and udev, and gives `/dev/uinput`, `/dev/uhid` and a plugged-in receiver back to root so the distribution's own device rules apply again (while `ruxoned` is installed, its rule keeps `/dev/uinput` with the `ruxone-us` account). Tools such as Steam Input get `/dev/uinput` back where the distribution's rules grant it; a reboot restores it fully. `uinput` and `uhid` stay loaded until the next boot.
+It stops the service and the headset sound of your session (other sessions stop theirs at the next login), revokes the UHID service-group ACL, removes the installed paths above (`make uninstall`; the firmware download, D-Bus, polkit and account files stay while `/usr/bin/ruxoned` is installed, which uses them too), reloads systemd, D-Bus and udev, and gives `/dev/uinput`, `/dev/uhid` and a plugged-in receiver back to root so the distribution's own device rules apply again (while `ruxoned` is installed, its rule keeps `/dev/uinput` with the `ruxone-us` account). Tools such as Steam Input get `/dev/uinput` back where the distribution's rules grant it; a reboot restores it fully. `uinput` and `uhid` stay loaded until the next boot.
 
 By default it keeps the controller state (`/var/lib/ruxone-us`: controller ID key, names, tuning, profiles and the wake setting), `/etc/ruxone-us`, the `ruxone-us` account and the firmware, so a later install picks up where you left off.
 

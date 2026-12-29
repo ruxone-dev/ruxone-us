@@ -36,6 +36,7 @@ install:
 	install -Dm755 "$(DAEMON)" "$(DESTDIR)/usr/bin/ruxone-usd"
 	install -Dm644 data/systemd/ruxone-us.service "$(DESTDIR)/usr/lib/systemd/system/ruxone-us.service"
 	install -Dm644 data/udev/72-ruxone-us.rules "$(DESTDIR)/usr/lib/udev/rules.d/72-ruxone-us.rules"
+	install -Dm644 data/tmpfiles/ruxone-us.conf "$(DESTDIR)/usr/lib/tmpfiles.d/ruxone-us.conf"
 	install -Dm644 data/modules-load/ruxone-us.conf "$(DESTDIR)/usr/lib/modules-load.d/ruxone-us.conf"
 ifneq ($(AUDIO),no)
 	install -Dm755 "$(AUDIO_PROGRAM)" "$(DESTDIR)/usr/bin/ruxone-us-audio"
@@ -76,6 +77,7 @@ uninstall:
 		"$(DESTDIR)/usr/lib/systemd/user/pipewire.service.wants/ruxone-us-audio.service" \
 		"$(DESTDIR)/usr/lib/systemd/system/ruxone-us.service" \
 		"$(DESTDIR)/usr/lib/udev/rules.d/72-ruxone-us.rules" \
+		"$(DESTDIR)/usr/lib/tmpfiles.d/ruxone-us.conf" \
 		"$(DESTDIR)/usr/lib/modules-load.d/ruxone-us.conf"
 # ruxoned uses the same files.
 	test -e "$(DESTDIR)/usr/bin/ruxoned" || rm -f -- $(SHARED)

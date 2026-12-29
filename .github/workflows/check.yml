@@ -19,7 +19,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
-      - run: sudo apt-get update && sudo apt-get install -y clang libclang-dev libpipewire-0.3-dev libusb-1.0-0-dev
+      - run: sudo apt-get update && sudo apt-get install -y acl clang libclang-dev libpipewire-0.3-dev libusb-1.0-0-dev
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace

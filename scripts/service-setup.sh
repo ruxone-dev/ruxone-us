@@ -101,6 +101,9 @@ give_back() {
 remove_service() {
   try systemctl stop "$1.service"
   if [ "$1" = ruxone-us ]; then
+    try systemd-tmpfiles --create - <<'UHID_ACL'
+a+ /dev/uhid - - - - g:ruxone-us:---
+UHID_ACL
     give_back /dev/uhid
     for dir in $(usb_receivers); do
       give_back "$(printf '/dev/bus/usb/%03d/%03d' "$(cat "$dir/busnum")" "$(cat "$dir/devnum")")" 0664

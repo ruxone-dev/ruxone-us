@@ -11,6 +11,7 @@ SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "service
 # Each prints its command line; is-active answers from the environment.
 STUB = '''#!/bin/sh
 echo "+ ${0##*/} $*" >>"$LOG"
+[ "${0##*/}" != systemd-tmpfiles ] || cat >>"$LOG"
 case "$*" in
   *is-active*) exit "${FAKE_ACTIVE:-3}" ;;
   --showconfig) printf '%b' "${FAKE_CONFIG-}"; exit 0 ;;
@@ -29,7 +30,7 @@ class ServiceSetup(unittest.TestCase):
         self.make("run/systemd/system/")
         self.make("sys/bus/usb/devices/")
         self.log = os.path.join(self.root, "log")
-        for name in ("systemctl", "systemd-sysusers", "busctl", "udevadm", "modprobe", "chown", "chmod"):
+        for name in ("systemctl", "systemd-sysusers", "systemd-tmpfiles", "busctl", "udevadm", "modprobe", "chown", "chmod"):
             os.chmod(self.make("bin/" + name, STUB), 0o755)
         with open(SCRIPT) as f:
             text = f.read()
@@ -136,11 +137,21 @@ class ServiceSetup(unittest.TestCase):
             self.assertIn(f"+ systemctl stop {service}.service\n", out)
             self.assertIn("+ systemctl stop ruxone-firmware.socket\n", out)
 
+    def test_remove_revokes_uhid_only_for_the_userspace_driver(self):
+        _, out, _ = self.run_script("remove", "ruxone-us")
+        self.assertIn(f"+ systemd-tmpfiles --create -\na+ {self.root}/dev/uhid - - - - g:ruxone-us:---\n", out)
+        self.assertLess(out.index("stop ruxone-us.service"), out.index("systemd-tmpfiles"))
+        _, out, _ = self.run_script("remove", "ruxoned")
+        self.assertNotIn("systemd-tmpfiles", out)
+
     def test_remove_leaves_what_the_other_service_uses(self):
         for service, other in (("ruxone-us", "ruxoned"), ("ruxoned", "ruxone-usd")):
             program = self.make("usr/bin/" + other)
             _, out, _ = self.run_script("remove", service)
-            self.assertEqual(out, f"+ systemctl stop {service}.service\n")
+            expected = f"+ systemctl stop {service}.service\n"
+            if service == "ruxone-us":
+                expected += f"+ systemd-tmpfiles --create -\na+ {self.root}/dev/uhid - - - - g:ruxone-us:---\n"
+            self.assertEqual(out, expected)
             os.remove(program)
 
 

@@ -12,6 +12,7 @@ SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "uninsta
 # variable so a test can pretend a package, an account or xone is present.
 STUBS = {
     "systemctl": 'case "$*" in *LoadState*) echo "${FAKE_LOAD_STATE:-loaded}" ;; esac; exit 0',
+    "systemd-tmpfiles": "exit 0",
     "getent": 'case " $FAKE_ENTRIES " in *" $1:$2 "*) exit 0 ;; esac; exit 2',
     "modinfo": 'exit "${FAKE_XONE:-1}"',
     # FAKE_OWNED: "path=package ..." for the files a package owns.
@@ -68,6 +69,12 @@ class Uninstall(unittest.TestCase):
     def test_skips_stopping_an_unknown_unit(self):
         _, out, _ = self.run_script(FAKE_LOAD_STATE="not-found")
         self.assertNotIn("systemctl stop", out)
+
+    def test_revokes_uhid_before_removing_the_service_account(self):
+        _, out, _ = self.run_script("--purge", FAKE_ENTRIES="passwd:ruxone-us group:ruxone-us")
+        self.assertIn("+ systemd-tmpfiles --create -", out)
+        self.assertLess(out.index("stop ruxone-us.service"), out.index("systemd-tmpfiles"))
+        self.assertLess(out.index("systemd-tmpfiles"), out.index("userdel"))
 
     def test_purge_removes_state_and_account(self):
         _, out, _ = self.run_script("--purge", FAKE_ENTRIES="passwd:ruxone-us group:ruxone-us")
