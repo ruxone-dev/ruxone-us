@@ -1,6 +1,9 @@
 config:
   # Line length: Prettier keeps each paragraph on one line.
   MD013: false
+  # The changelog has "Fixes" once in each version.
+  MD024:
+    siblings_only: true
   # First line a heading: not in GitHub templates.
   MD041: false
   # Table spacing: Prettier's job.
