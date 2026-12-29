@@ -21,7 +21,7 @@ db_stop
 #DEBHELPER#
 
 if [ "$1" = configure ]; then
-  systemd-tmpfiles --create /usr/lib/tmpfiles.d/ruxone-us.conf || true
+  systemd-tmpfiles --create /usr/lib/ruxone-us/uhid-access.conf || true
 fi
 
 # After debhelper's part, which makes the account.

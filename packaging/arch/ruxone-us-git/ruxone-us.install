@@ -4,7 +4,7 @@ post_install() {
 }
 
 post_upgrade() {
-  usr/bin/systemd-tmpfiles --create /usr/lib/tmpfiles.d/ruxone-us.conf
+  usr/bin/systemd-tmpfiles --create /usr/lib/ruxone-us/uhid-access.conf
 }
 
 pre_remove() {

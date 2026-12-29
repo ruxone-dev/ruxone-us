@@ -22,16 +22,13 @@ class UhidPermissions(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        subprocess.run(
-            ["make", "install", f"DESTDIR={self.root}", f"DAEMON={shutil.which('true')}", "AUDIO=no"],
-            cwd=REPO, check=True, capture_output=True,
-        )
+        self.stage_install()
         self.node = self.root / "dev/uhid"
         self.node.parent.mkdir()
         self.node.touch(mode=0o600)
         (self.root / "etc").mkdir()
         (self.root / "etc/passwd").write_text("root:x:0:0:root:/:/bin/false\n")
-        config = self.root / "usr/lib/tmpfiles.d/ruxone-us.conf"
+        config = self.root / "usr/lib/ruxone-us/uhid-access.conf"
         lines = []
         for line in config.read_text().splitlines():
             # ACL names use host NSS even with --root; use a numeric fixture group.
@@ -43,6 +40,12 @@ class UhidPermissions(unittest.TestCase):
                 line = " ".join(fields)
             lines.append(line)
         config.write_text("\n".join(lines) + "\n")
+
+    def stage_install(self):
+        subprocess.run(
+            ["make", "install", f"DESTDIR={self.root}", f"DAEMON={shutil.which('true')}", "AUDIO=no"],
+            cwd=REPO, check=True, capture_output=True,
+        )
 
     def acl(self):
         result = subprocess.run(
@@ -100,10 +103,30 @@ class UhidPermissions(unittest.TestCase):
         self.assertIn("mask::rw-", acl)
         self.assertIn("group:65534:rw-", acl)
 
+    def test_boot_setup_preserves_udev_owning_group_access(self):
+        result = subprocess.run(
+            ["systemd-tmpfiles", f"--root={self.root}", "--create", "--prefix=/dev/uhid"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        os.chmod(self.node, 0o660)
+        self.apply_rule()
+        acl = self.acl()
+        self.assertIn("group::rw-", acl)
+        self.assertIn("group:65534:rw-", acl)
+
     def test_missing_uhid_does_not_fail_package_setup(self):
         self.node.unlink()
         self.apply_rule()
         self.assertFalse(self.node.exists())
+
+    def test_source_upgrade_removes_obsolete_boot_configuration(self):
+        obsolete = self.root / "usr/lib/tmpfiles.d/ruxone-us.conf"
+        obsolete.parent.mkdir(parents=True, exist_ok=True)
+        obsolete.write_text("# Superseded UHID boot configuration\n")
+        self.stage_install()
+        self.assertFalse(obsolete.exists())
+        self.assertTrue((self.root / "usr/lib/ruxone-us/uhid-access.conf").is_file())
 
     def test_removal_revokes_only_the_service_grant(self):
         subprocess.run(["setfacl", "-m", "u:65533:r", str(self.node)], check=True)
@@ -124,7 +147,7 @@ class UhidPermissions(unittest.TestCase):
                 self.assertIn("mask::rw-", acl)
 
     def test_uninstall_removes_the_acl_configuration(self):
-        config = self.root / "usr/lib/tmpfiles.d/ruxone-us.conf"
+        config = self.root / "usr/lib/ruxone-us/uhid-access.conf"
         self.assertTrue(config.is_file())
         subprocess.run(
             ["make", "uninstall", f"DESTDIR={self.root}"],
