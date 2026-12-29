@@ -15,9 +15,9 @@ build:
 build-ruxoned:
 	$(CARGO) build --locked --release -p ruxoned
 
-# What both services need: the account, the D-Bus and polkit policies and the
-# firmware download. That unit may write to /usr/lib/firmware only, and cannot
-# create it.
+# What both services need: the account, its access to /dev/uinput, the D-Bus and
+# polkit policies and the firmware download. That unit may write to
+# /usr/lib/firmware only, and cannot create it.
 define INSTALL_SHARED
 	install -Dm755 scripts/fetch-firmware.sh "$(DESTDIR)/usr/bin/ruxone-us-fetch-firmware"
 	install -Dm755 scripts/firmware-helper.sh "$(DESTDIR)/usr/bin/ruxone-us-firmware-helper"
@@ -26,6 +26,7 @@ define INSTALL_SHARED
 	install -Dm644 data/systemd/ruxone-firmware.socket "$(DESTDIR)/usr/lib/systemd/system/ruxone-firmware.socket"
 	install -Dm644 data/systemd/ruxone-firmware@.service "$(DESTDIR)/usr/lib/systemd/system/ruxone-firmware@.service"
 	install -Dm644 data/sysusers/ruxone-us.conf "$(DESTDIR)/usr/lib/sysusers.d/ruxone-us.conf"
+	install -Dm644 data/udev/uinput-access.conf "$(DESTDIR)/usr/lib/ruxone-us/uinput-access.conf"
 	install -Dm644 data/dbus/org.ruxone.Manager1.conf "$(DESTDIR)/usr/share/dbus-1/system.d/org.ruxone.Manager1.conf"
 	install -Dm644 data/polkit/org.ruxone.policy "$(DESTDIR)/usr/share/polkit-1/actions/org.ruxone.policy"
 endef
@@ -69,6 +70,7 @@ SHARED = \
 	"$(DESTDIR)/usr/lib/systemd/system/ruxone-firmware.socket" \
 	"$(DESTDIR)/usr/lib/systemd/system/ruxone-firmware@.service" \
 	"$(DESTDIR)/usr/lib/sysusers.d/ruxone-us.conf" \
+	"$(DESTDIR)/usr/lib/ruxone-us/uinput-access.conf" \
 	"$(DESTDIR)/usr/share/dbus-1/system.d/org.ruxone.Manager1.conf" \
 	"$(DESTDIR)/usr/share/polkit-1/actions/org.ruxone.policy"
 

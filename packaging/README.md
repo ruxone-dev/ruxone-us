@@ -108,7 +108,7 @@ An upgrade never restarts the daemon, because that would take the gamepad away f
 
 The kernel drivers work without it. With it the status and settings apps work too: names, tuning, profiles and button maps. On Debian, Fedora and openSUSE the `ruxone-us` recipe builds it as a second package. Arch has a recipe of its own, `arch/ruxoned`, which needs neither clang nor PipeWire; it uses the same source archive.
 
-- **Files:** `make install-ruxoned`: the program, its unit, both udev rules, and what it shares with `ruxone-us`, namely the `ruxone-us` account, the D-Bus and polkit policies, the firmware download and `service-setup`.
+- **Files:** `make install-ruxoned`: the program, its unit, both udev rules, and what it shares with `ruxone-us`, namely the `ruxone-us` account and its access to `/dev/uinput`, the D-Bus and polkit policies, the firmware download and `service-setup`.
 - **Relations:** it provides `ruxone-manager1` and conflicts with `ruxone-us`, and with xone as `ruxone-us` does. The packages of the kernel drivers recommend it. It does not depend on one of them, so that it can serve a module installed from source.
 - **Installing** runs `service-setup install ruxoned`, which works with a receiver and controllers that are there already. **Upgrading** leaves the running service alone; `sudo systemctl try-restart ruxoned.service` changes to the new version. **Removing** stops it, and the kernel's own gamepads are public again. On Fedora `dnf remove ruxoned` also removes `ruxone-firmware`, and with it the firmware that the kernel driver needs, if that package came along with `ruxoned`. `sudo dnf remove --no-autoremove ruxoned` keeps it.
 - **Settings** in `/var/lib/ruxone-us` stay when a package is removed or replaced by the other one.

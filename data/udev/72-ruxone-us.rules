@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Other programs keep the access they have: Steam Input uses /dev/uinput too.
-# static_node: also before the module is loaded.
-SUBSYSTEM=="misc", KERNEL=="uinput", OWNER="ruxone-us", OPTIONS+="static_node=uinput", TAG+="systemd"
+# Other programs keep the access they have: Steam Input and Bluetooth use
+# /dev/uinput too. The file named here says how the service gets its own.
+SUBSYSTEM=="misc", KERNEL=="uinput", ACTION!="remove", OWNER="root", RUN+="/usr/bin/systemd-tmpfiles --create /usr/lib/ruxone-us/uinput-access.conf", TAG+="systemd"
 # For the Chatpad. Keep root services without DAC-bypass capabilities working too.
 SUBSYSTEM=="misc", KERNEL=="uhid", OWNER="root", RUN+="/usr/bin/systemd-tmpfiles --create /usr/lib/ruxone-us/uhid-access.conf"
 SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="045e", ATTR{idProduct}=="02e6|02f9|02fe|091e", TAG-="uaccess", OWNER:="ruxone-us", GROUP:="ruxone-us", MODE:="0600", TAG+="systemd", ENV{SYSTEMD_WANTS}+="ruxone-us.service"

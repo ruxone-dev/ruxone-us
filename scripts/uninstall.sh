@@ -121,8 +121,9 @@ if command -v busctl >/dev/null; then
     echo 'Could not reload the D-Bus policy. It is reloaded at the next boot.' >&2
 fi
 
-# The removed udev rules gave these device nodes to the service account. Give
-# them back to root and let the distribution's rules set them up again.
+# The removed udev rules gave these device nodes to the service account,
+# /dev/uinput and /dev/uhid up to 0.2.0. Give them back to root and let the
+# distribution's rules set them up again.
 if command -v udevadm >/dev/null; then
   as_root udevadm control --reload
   nodes=()
@@ -144,6 +145,12 @@ if command -v udevadm >/dev/null; then
       as_root chown root:root -- "$node"
     fi
   done
+  # ruxoned keeps its access. Before the account goes: the entry has its name.
+  if [[ ! -e $ruxoned ]] && getent group ruxone-us >/dev/null; then
+    as_root systemd-tmpfiles --create - <<'ACL'
+a+ /dev/uinput - - - - g:ruxone-us:---
+ACL
+  fi
   as_root udevadm trigger --action=add --subsystem-match=misc --sysname-match=uinput --sysname-match=uhid --settle
   for pid in ${receivers[@]+"${receivers[@]}"}; do
     as_root udevadm trigger --action=add --subsystem-match=usb --attr-match=idVendor=045e --attr-match=idProduct="$pid" --settle
