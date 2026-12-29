@@ -257,6 +257,11 @@ pub enum GipOut {
         client: u8,
         down: bool,
     },
+    /// A headset is not used; the text says why.
+    HeadsetFailed {
+        client: u8,
+        why: &'static str,
+    },
     /// Samples from a headset's microphone.
     Microphone {
         client: u8,

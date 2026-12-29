@@ -24,6 +24,8 @@ const START_DELAY: Duration = Duration::from_millis(500);
 const AUTH_DELAY: Duration = Duration::from_millis(250);
 /// Formats a headset may reject before it is given up.
 const FORMAT_TRIES: u8 = 4;
+/// How long it may take up a place on the receiver without being ready.
+const READY_WAIT: Duration = Duration::from_secs(30);
 /// Longest wait for the answer to a volume request.
 const VOLUME_WAIT: Duration = Duration::from_millis(500);
 /// Times a request is sent if there is none.
@@ -78,10 +80,32 @@ pub(super) struct Headset {
     /// often that may still be sent.
     mute: bool,
     mutes_left: u8,
+    /// Since when it is not ready, once that was looked at.
+    waits: Option<Instant>,
     state: State,
 }
 
 impl Headset {
+    /// Why it is given up now, if it is: another one may be waiting for its
+    /// place. It gets a new one when it announces itself again. `allowed`:
+    /// sound may go over its link.
+    fn overdue(&mut self, allowed: bool, now: Instant) -> Option<&'static str> {
+        if self.state == State::Failed || self.state == State::Running && allowed {
+            self.waits = None;
+            return None;
+        }
+        let since = *self.waits.get_or_insert(now);
+        if now.saturating_duration_since(since) < READY_WAIT {
+            return None;
+        }
+        let why = match self.state {
+            State::Negotiating { .. } => "it did not agree on an audio format",
+            _ => "its link was not encrypted",
+        };
+        self.state = State::Failed;
+        Some(why)
+    }
+
     /// What to send so that its microphone goes off, if that is due.
     fn mute_due(&mut self) -> Option<Volume> {
         if self.state != State::Running || !self.mute || self.mutes_left == 0 {
@@ -164,12 +188,17 @@ impl GipClient {
     /// that fails authentication, before the last exchange is over: until
     /// then it can become an ordinary one.
     pub fn running_headsets(&self) -> impl Iterator<Item = (u8, Formats, bool)> + '_ {
-        let ready = self.authenticated() && self.link_protected
-            || self.headset_without_key() && self.auth.is_none();
+        let ready = self.headsets_allowed();
         self.headsets
             .iter()
             .filter(move |(_, h)| h.state == State::Running && ready)
             .map(|(client, h)| (*client, h.formats, self.authenticated()))
+    }
+
+    /// Sound may go over this link.
+    fn headsets_allowed(&self) -> bool {
+        self.authenticated() && self.link_protected
+            || self.headset_without_key() && self.auth.is_none()
     }
 
     /// A headset of its own in use although its authentication failed: it
@@ -267,6 +296,7 @@ impl GipClient {
                 unanswered: 0,
                 mute: true,
                 mutes_left: MUTE_TRIES,
+                waits: None,
                 state: State::Negotiating { tries: 0 },
             },
         );
@@ -393,10 +423,16 @@ impl GipClient {
         let (mut outgoing, mut actions) = (Vec::new(), Vec::new());
         let clients: Vec<u8> = self.headsets.keys().copied().collect();
         let without_key = self.headset_without_key();
+        let allowed = self.headsets_allowed();
         for client in clients {
             let Some(headset) = self.headsets.get_mut(&client) else {
                 continue;
             };
+            if let Some(why) = headset.overdue(allowed, now) {
+                actions.push(format!("client {client} headset given up: {why}"));
+                outgoing.push(GipOut::HeadsetFailed { client, why });
+                continue;
+            }
             if without_key
                 && self.auth.is_none()
                 && let Some(volume) = headset.mute_due()
@@ -660,6 +696,48 @@ mod tests {
             assert!(service(&mut state, t + VOLUME_WAIT * 2).is_empty());
             control(&mut state, &[3, 0x85, 0xd0, 0xb2, 0xe4, 0x80, 0, 0]);
         }
+    }
+
+    /// One that never gets ready gives its place to another in the end.
+    #[test]
+    fn headset_that_is_never_ready_leaves_its_place() {
+        let late = |state: &mut GipClient, now| {
+            let mut rng = ruxone_auth::testing::TestRng(1);
+            let out = state.service_headsets(now, &mut rng).map(|(out, _)| out);
+            let why = match out.as_deref() {
+                Ok([GipOut::HeadsetFailed { client: 1, why }]) => Some(*why),
+                _ => None,
+            };
+            (why, state.headset_formats().count())
+        };
+        let almost = READY_WAIT - Duration::from_millis(1);
+        let t = Instant::now();
+        // No answer to the suggested format.
+        let (mut state, _) = start(&[[9, 0x10]], ROOM);
+        assert!(service(&mut state, t).is_empty());
+        assert_eq!(late(&mut state, t + almost), (None, 1));
+        let given_up = late(&mut state, t + READY_WAIT);
+        assert_eq!(given_up, (Some("it did not agree on an audio format"), 0));
+        assert_eq!(late(&mut state, t + READY_WAIT * 2), (None, 0));
+
+        // The link stays in the clear.
+        let (mut state, _) = start(&[[9, 0x10]], ROOM);
+        state.set_link_protected(false);
+        control(&mut state, &[2, 9, 0x10]);
+        control(&mut state, &[3, 0x84, 0xe4, 0xb2, 0xe4, 0x80, 0, 0]);
+        assert_eq!(service(&mut state, t).len(), 1);
+        assert!(service(&mut state, t + START_DELAY).is_empty());
+        assert_eq!(late(&mut state, t + almost), (None, 1));
+        // Encrypted just in time: it stays, and counts anew if that ends.
+        state.set_link_protected(true);
+        assert_eq!(late(&mut state, t + READY_WAIT), (None, 1));
+        assert_eq!(running(&state), [(1, 0x10)]);
+        state.set_link_protected(false);
+        let t = t + READY_WAIT * 5;
+        assert_eq!(late(&mut state, t), (None, 1));
+        assert_eq!(late(&mut state, t + almost), (None, 1));
+        let given_up = late(&mut state, t + READY_WAIT);
+        assert_eq!(given_up, (Some("its link was not encrypted"), 0));
     }
 
     #[test]

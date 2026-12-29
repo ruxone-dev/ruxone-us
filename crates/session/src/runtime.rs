@@ -907,6 +907,10 @@ where
                     actions.push(format!("Chatpad Guide failed: {e}"));
                 }
             }
+            GipOut::HeadsetFailed { client, why } => notice!(
+                log,
+                "controller in slot {wcid}: headset {client} not used: {why}"
+            ),
             GipOut::Microphone { client, samples } => {
                 session.audio.microphone(log, wcid, client, &samples);
             }
