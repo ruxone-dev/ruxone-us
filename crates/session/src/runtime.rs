@@ -1290,12 +1290,9 @@ where
             if let Some(policy) = &mut session.channel_policy {
                 let _ = policy.gone(token.wcid, now);
             }
-            let rests = session.removals.contains_key(&token.wcid);
             let pad = forget_client(io, session, token.wcid)?;
-            if rests {
-                // The receiver may still report the loss.
-                session.freed.insert(token.wcid, now);
-            }
+            // The receiver may still report the loss of the old connection.
+            session.freed.insert(token.wcid, now);
             format!("association repeat, wcid {} removed{pad}; ", token.wcid)
         }
         None => String::new(),
@@ -2600,12 +2597,15 @@ mod tests {
             repeat.starts_with("association repeat, wcid 1 removed; associated "),
             "{repeat}"
         );
-        assert!(repeat.ends_with("as wcid 1"), "{repeat}");
+        // Another slot: the receiver may still report the loss of the old one.
+        assert!(repeat.ends_with("as wcid 2"), "{repeat}");
         // Windows' order after a loss: REMOVE_CLIENT, then ADD_CLIENT and a response.
-        assert_eq!(io.ms_commands(), [(2, 0), (1, 0)]);
+        assert_eq!(io.ms_commands(), [(2, 0), (1, 1)]);
         assert_eq!(io.responses_to(RX, PAD_A), 1);
         assert_eq!(session.clients.len(), 1);
-        assert_eq!(session.clients.find(&PAD_A).map(|t| t.wcid), Some(1));
+        let late = handle(&mut io, &log, &mut session, &Owned::ClientLost(1));
+        assert!(late.is_ok());
+        assert_eq!(session.clients.find(&PAD_A).map(|t| t.wcid), Some(2));
         assert!(session.gip[0].is_none());
         assert!(session.encrypted.is_empty());
         assert_eq!((session.associations, session.reassociations), (1, 1));
@@ -2730,7 +2730,7 @@ mod tests {
         let failed = handle(&mut io, &log, &mut session, &Owned::Association(PAD_A));
         assert!(failed.is_err());
         // Old client removed, new ADD_CLIENT undone after the send failed.
-        assert_eq!(io.ms_commands(), [(2, 0), (1, 0), (2, 0)]);
+        assert_eq!(io.ms_commands(), [(2, 0), (1, 1), (2, 1)]);
         assert!(session.clients.is_empty());
     }
 
@@ -3069,11 +3069,11 @@ mod tests {
 
         handle(&mut io, &log, &mut session, &Owned::Association(PAD_B))
             .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(io.ms_commands(), [(2, 1), (1, 1)]);
+        assert_eq!(io.ms_commands(), [(2, 1), (1, 2)]);
         assert_eq!(io.responses_to(RX, PAD_B), 1);
         assert_eq!(io.responses_to(RX, PAD_A), 0);
         assert_eq!(session.clients.find(&PAD_A).map(|t| t.wcid), Some(1));
-        assert_eq!(session.clients.find(&PAD_B).map(|t| t.wcid), Some(2));
+        assert_eq!(session.clients.find(&PAD_B).map(|t| t.wcid), Some(3));
         assert!(session.gip[0].is_some());
         assert!(session.gip[1].is_none());
         assert_eq!(session.encrypted.iter().copied().collect::<Vec<_>>(), [1]);
