@@ -65,6 +65,7 @@ Recommends:     ruxone-firmware
 Requires:       (ruxone-firmware = %{version}-%{release} if ruxone-firmware)
 Conflicts:      ruxoned
 Conflicts:      xone-dkms
+Conflicts:      xone-kmod
 Conflicts:      xonedo-dkms
 Conflicts:      xow
 
@@ -111,6 +112,7 @@ Recommends:     ruxone-firmware
 Requires:       (ruxone-firmware = %{version}-%{release} if ruxone-firmware)
 Conflicts:      ruxone-us
 Conflicts:      xone-dkms
+Conflicts:      xone-kmod
 Conflicts:      xonedo-dkms
 Conflicts:      xow
 

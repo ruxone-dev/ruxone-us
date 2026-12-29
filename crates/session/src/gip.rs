@@ -107,6 +107,10 @@ pub struct GipClient {
     /// Bytes of the current reply acknowledged so far: only a chunk that
     /// moves it counts as progress (a resent first chunk does not).
     chunk_progress: u16,
+    /// When the last identify request was made.
+    asked: Option<Instant>,
+    /// The clock of [`ChunkReceiver::again`] starts here.
+    began: Instant,
     /// Serial number request after authentication.
     serial: SerialState,
     /// Authenticated when the current `step` began: a request is never
@@ -253,6 +257,11 @@ pub enum GipOut {
         client: u8,
         down: bool,
     },
+    /// A headset is not used; the text says why.
+    HeadsetFailed {
+        client: u8,
+        why: &'static str,
+    },
     /// Samples from a headset's microphone.
     Microphone {
         client: u8,
@@ -317,6 +326,8 @@ impl GipClient {
             input_before_auth: 0,
             chunk_since_announce: false,
             chunk_progress: 0,
+            asked: None,
+            began: Instant::now(),
             serial: SerialState::NotRequested,
             authenticated_at_step: false,
             link_protected: false,
@@ -415,8 +426,12 @@ impl GipClient {
     }
 
     pub fn set_identity(&mut self, id: ControllerId) {
-        // What was switched on was so for the one before.
-        self.chatpads &= self.identity == Some(id);
+        // What was switched on was so for the one before, and its settings are
+        // to be looked up.
+        if self.identity != Some(id) {
+            self.chatpads = false;
+            self.profile = None;
+        }
         self.identity = Some(id);
     }
 
@@ -452,6 +467,13 @@ impl GipClient {
     /// Sticks and triggers before tuning, for the preview.
     pub fn raw_sticks(&self) -> Option<RawSticks> {
         self.pad.as_ref().and_then(Gamepad::raw_sticks)
+    }
+
+    /// Let go of all controls: no more input is coming.
+    pub(crate) fn release(&mut self) -> Vec<InputChange> {
+        self.pad
+            .as_mut()
+            .map_or_else(Vec::new, |pad| pad.release().as_slice().to_vec())
     }
 
     /// Whether its controls were used since the last call or are held.
@@ -591,8 +613,11 @@ impl GipClient {
                 Some(data.to_vec())
             }
             Ok(ReceiveEvent::Pending) => {
-                self.chunk_moved(h);
-                self.chunk_since_announce = true;
+                // One that was not kept is no progress.
+                if !self.chunks.is_behind() {
+                    self.chunk_moved(h);
+                    self.chunk_since_announce = true;
+                }
                 None
             }
             Err(e) => {
@@ -628,6 +653,10 @@ impl GipClient {
             actions.push("announce of a controller in use ignored".into());
             return Ok(());
         }
+        if just_asked(self.asked) {
+            actions.push("announce right after the identify request ignored".into());
+            return Ok(());
+        }
         // xone requests identification on every announce. Not
         // while a reply is being reassembled and still moving: a
         // second request would restart it. An announce
@@ -661,6 +690,7 @@ impl GipClient {
         }
         let sequence = self.next_sequence();
         outgoing.push(encode_identify(GIP_CONTROLLER_CLIENT, sequence)?);
+        self.asked = Some(Instant::now());
         self.stage = GipStage::IdentifyRequested;
         actions.push("identify requested".into());
         Ok(())
@@ -676,6 +706,7 @@ impl GipClient {
         headsets.remove(&GIP_CONTROLLER_CLIENT);
         let (audio_sequence, audio_room) = (self.audio_sequence, self.audio_room);
         let (keyboards, auth_must_fail) = (self.keyboards, self.auth_must_fail);
+        let began = self.began;
         *self = Self::new()?;
         self.sequence = sequence;
         self.accessories = accessories;
@@ -683,6 +714,7 @@ impl GipClient {
         self.audio_sequence = audio_sequence;
         self.audio_room = audio_room;
         self.keyboards = keyboards;
+        self.began = began;
         self.auth_must_fail = auth_must_fail;
         Ok(())
     }
@@ -878,7 +910,33 @@ impl GipClient {
         self.auth_moved = Some(Instant::now());
     }
 
-    /// A gamepad or headset whose handshake has not moved for [`AUTH_WAIT`]: start it,
+    /// Acknowledge again what the controller or an accessory stopped sending in
+    /// the middle of ([`ChunkReceiver::again`]). Called on every pass of the
+    /// event loop.
+    pub fn repeat_acks(&mut self, now: Instant) -> Result<(Vec<GipOut>, Vec<String>), String> {
+        let (mut outgoing, mut actions) = (Vec::new(), Vec::new());
+        let clock = now.saturating_duration_since(self.began);
+        let due = self.chunks.again(clock);
+        let accessories = self.accessories.values_mut();
+        for ack in due
+            .into_iter()
+            .chain(accessories.filter_map(|a| a.repeat_ack(clock)))
+        {
+            let mut out = [0u8; 32];
+            let n = ack.encode(&mut out).map_err(|e| format!("ack: {e:?}"))?;
+            outgoing.push(GipOut::Packet(out[..n].to_vec()));
+            actions.push(format!(
+                "client {} ack chunk {} {}/{} repeated",
+                ack.client_id,
+                gip_name(ack.command),
+                ack.length,
+                ack.length + ack.remaining
+            ));
+        }
+        Ok((outgoing, actions))
+    }
+
+    /// A handshake that has not moved for [`AUTH_WAIT`]: start it,
     /// start it again or give it up, as at a keep-alive. Not every
     /// controller sends those. Called now and then, also without a frame.
     pub fn auth_timeout(
@@ -887,8 +945,7 @@ impl GipClient {
         rng: &mut impl CryptoRng,
     ) -> Result<(Vec<GipOut>, Vec<String>), String> {
         let (mut outgoing, mut actions) = (Vec::new(), Vec::new());
-        let waits = matches!(self.class, DeviceClass::Gamepad | DeviceClass::Headset)
-            && !self.gave_up
+        let waits = !self.gave_up
             && matches!(
                 self.stage,
                 GipStage::PowerAndLedSent | GipStage::AuthStarted | GipStage::AuthFailed
@@ -1394,6 +1451,16 @@ impl GipClient {
     }
 }
 
+/// An announce this soon after an identify request repeats the one before it:
+/// the LucidSound LS35X announces itself twice within a few ms, and a second
+/// request makes it start over and leave after 2 s (xone). A later one can mean
+/// that the request was lost.
+const ANNOUNCE_WAIT: Duration = Duration::from_millis(100);
+
+fn just_asked(asked: Option<Instant>) -> bool {
+    asked.is_some_and(|at| at.elapsed() < ANNOUNCE_WAIT)
+}
+
 fn device_id(announce: &Announce) -> DeviceId {
     DeviceId {
         vendor: announce.vendor_id,
@@ -1468,8 +1535,19 @@ pub(crate) mod tests {
 
     use super::*;
 
+    /// Before an announce, as if the last identify requests were long ago.
+    fn later(state: &mut GipClient, frame: &[u8]) {
+        if frame.first() == Some(&gip_command::ANNOUNCE) {
+            state.asked = None;
+            for accessory in state.accessories.values_mut() {
+                accessory.asked = None;
+            }
+        }
+    }
+
     /// One `GipClient::step` with a deterministic RNG; packets only.
     pub(super) fn gip_step(state: &mut GipClient, frame: &[u8]) -> (Vec<Vec<u8>>, Vec<String>) {
+        later(state, frame);
         let mut rng = ruxone_auth::testing::TestRng(0x5eed_5eed_5eed_5eed);
         let (out, actions) = state
             .step(frame, &mut rng)
@@ -1524,6 +1602,7 @@ pub(crate) mod tests {
     /// controller derives.
     /// Every output except packets, for the input tests.
     pub(super) fn gip_outputs(state: &mut GipClient, frame: &[u8]) -> Vec<GipOut> {
+        later(state, frame);
         let mut rng = ruxone_auth::testing::TestRng(1);
         let (out, _) = state
             .step(frame, &mut rng)
@@ -1558,7 +1637,7 @@ pub(crate) mod tests {
         auth_headers: Vec<(u8, u8)>,
         /// Every AUTH packet the host sent, whole.
         auth_packets: Vec<Vec<u8>>,
-        pub(super) key: Option<SessionKey>,
+        pub(crate) key: Option<SessionKey>,
         /// Outputs other than packets and the key, in order.
         pub(super) others: Vec<GipOut>,
         fake: ruxone_auth::testing::FakeController,
@@ -2069,6 +2148,120 @@ pub(crate) mod tests {
         // Only the last exchange is dropped, once.
         assert!(at(&mut state, now + AUTH_WAIT * 9).0.is_empty());
         assert!(at(&mut state, now + AUTH_WAIT * 18).1.is_empty());
+    }
+
+    /// A guitar, stick or wheel is asked again too, but not used without.
+    #[test]
+    fn others_without_keep_alives_are_asked_again() {
+        let mut state = GipClient::new().unwrap_or_else(|e| panic!("{e}"));
+        gip_step(&mut state, &series_s_announce());
+        gip_step(
+            &mut state,
+            &accessory_identify(0, "MadCatz.Xbox.Guitar.Jaguar"),
+        );
+        let mut rng = ruxone_auth::testing::TestRng(1);
+        let mut now = Instant::now();
+        for attempt in 1..=AUTH_ATTEMPTS + 2 {
+            now += AUTH_WAIT;
+            let (out, _) = state
+                .auth_timeout(now, &mut rng)
+                .unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(out.len(), usize::from(attempt <= AUTH_ATTEMPTS));
+        }
+        assert_eq!(state.stage(), GipStage::AuthFailed);
+    }
+
+    /// The LucidSound LS35X announces itself twice within a few ms (xone).
+    #[test]
+    fn second_announce_at_once_asks_for_nothing() {
+        let mut rng = ruxone_auth::testing::TestRng(1);
+        let mut asked = |state: &mut GipClient, frame: &[u8]| {
+            let (out, _) = state
+                .step(frame, &mut rng)
+                .unwrap_or_else(|e| panic!("{e}"));
+            out.iter()
+                .filter(|o| matches!(o, GipOut::Packet(p) if p[0] == gip_command::IDENTIFY))
+                .count()
+        };
+        let mut state = GipClient::new().unwrap_or_else(|e| panic!("{e}"));
+        let announce = series_s_announce();
+        assert_eq!(asked(&mut state, &announce), 1);
+        assert_eq!(asked(&mut state, &announce), 0);
+        let ago = Instant::now().checked_sub(ANNOUNCE_WAIT);
+        // The request may have been lost.
+        state.asked = ago;
+        assert_eq!(asked(&mut state, &announce), 1);
+        // The same once it identified itself: not started over.
+        asked(&mut state, &series_s_identify());
+        assert_eq!(asked(&mut state, &announce), 0);
+        assert_eq!(state.stage, GipStage::PowerAndLedSent);
+        state.asked = ago;
+        assert_eq!(asked(&mut state, &announce), 1);
+        // An accessory: the same one, not another one in its place.
+        let accessory = accessory_announce(1);
+        assert_eq!(asked(&mut state, &accessory), 1);
+        assert_eq!(asked(&mut state, &accessory), 0);
+        let mut other = accessory.clone();
+        other[4 + 10] ^= 1;
+        assert_eq!(asked(&mut state, &other), 1);
+        if let Some(accessory) = state.accessories.get_mut(&1) {
+            accessory.asked = ago;
+        }
+        assert_eq!(asked(&mut state, &other), 1);
+    }
+
+    /// Chunks after a lost one are not kept, so they neither hold up a new
+    /// identify request nor a new try of the authentication.
+    #[test]
+    fn chunks_after_a_lost_one_are_no_progress() {
+        let part = |command: u8, options: u8, offset: [u8; 2]| {
+            let head = [command, options, 0x02, 0x7a, offset[0], offset[1]];
+            [&head[..], &[0x22; 122]].concat()
+        };
+        let mut state = GipClient::new().unwrap_or_else(|e| panic!("{e}"));
+        gip_step(&mut state, &series_s_announce());
+        // 122 and 366 of 488 bytes; 122 to 366 are missing.
+        gip_step(&mut state, &part(0x04, 0xf0, [0xe8, 0x03]));
+        gip_step(&mut state, &part(0x04, 0xb0, [0xee, 0x02]));
+        gip_step(&mut state, &series_s_announce());
+        gip_step(&mut state, &part(0x04, 0xb0, [0xee, 0x02]));
+        let (out, _) = gip_step(&mut state, &series_s_announce());
+        assert_eq!(out.last().map(|p| p[0]), Some(gip_command::IDENTIFY));
+
+        let mut state = identified_client();
+        gip_step(&mut state, &STATUS);
+        gip_step(&mut state, &part(0x06, 0xf0, [0xe8, 0x03]));
+        gip_step(&mut state, &part(0x06, 0xb0, [0xee, 0x02]));
+        let progress = state.auth_progress;
+        gip_step(&mut state, &part(0x06, 0xb0, [0xee, 0x02]));
+        assert_eq!(state.auth_progress, progress);
+    }
+
+    /// A chunk or its acknowledgement is lost: the controller and an
+    /// accessory hear again how far they got, also after a restart.
+    #[test]
+    fn standing_transfers_are_acknowledged_again() {
+        let mut state = identified_client();
+        gip_step(&mut state, &accessory_announce(1));
+        gip_step(&mut state, &series_s_announce());
+        gip_step(&mut state, &accessory_announce(1));
+        for client in [0u8, 1] {
+            let head = [0x04, 0xf0 | client, 0x02, 0x7a, 0x93, 0x02];
+            gip_step(&mut state, &[&head[..], &[0; 122]].concat());
+        }
+        let mut now = Instant::now();
+        let mut acks = Vec::new();
+        for _ in 0..12 {
+            let (out, _) = state.repeat_acks(now).unwrap_or_else(|e| panic!("{e}"));
+            for item in out {
+                let GipOut::Packet(p) = item else {
+                    panic!("{item:?}")
+                };
+                acks.push((p[1], p[7]));
+            }
+            now += Duration::from_millis(100);
+        }
+        assert_eq!(acks, [(0x20, 122), (0x21, 122)].repeat(5));
     }
 
     /// Only gamepads, and never over a link that was encrypted before.

@@ -5,6 +5,8 @@ use super::{
     Header, MAX_CHUNK_LENGTH, MAX_COALESCED_PACKETS, MAX_GIP_CLIENTS, MAX_PACKET_LENGTH, Packet,
 };
 
+use core::time::Duration;
+
 use super::option::{ACKNOWLEDGE as ACK, CHUNK, CHUNK_START as START, INTERNAL};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -301,8 +303,14 @@ pub enum ReceiveEvent<'a> {
     Complete(&'a [u8]),
 }
 
+/// A transfer that stands still this long is acknowledged again, at most
+/// [`CHUNK_REPEATS`] times (xone).
+pub const CHUNK_WAIT: Duration = Duration::from_millis(100);
+pub const CHUNK_REPEATS: u8 = 5;
+
 /// Allocate one receiver per GIP client, within its radio adapter. Its fixed
-/// capacity bounds memory without conflating GIP IDs with radio WCIDs.
+/// capacity bounds memory without conflating GIP IDs with radio WCIDs. If a
+/// chunk is missing, what came before it is acknowledged again, once.
 pub struct ChunkReceiver<const N: usize> {
     client_id: u8,
     data: [u8; N],
@@ -312,6 +320,13 @@ pub struct ChunkReceiver<const N: usize> {
     command: u8,
     options: u8,
     sequence: u8,
+    /// The client was told where a chunk is missing and sends again from there.
+    asked: bool,
+    /// Acknowledgements repeated since the last progress.
+    repeats: u8,
+    /// Since when it waits for the next chunk; `None` after each one until
+    /// [`ChunkReceiver::again`] looks.
+    since: Option<Duration>,
 }
 
 impl<const N: usize> ChunkReceiver<N> {
@@ -326,6 +341,9 @@ impl<const N: usize> ChunkReceiver<N> {
             command: 0,
             options: 0,
             sequence: 0,
+            asked: false,
+            repeats: 0,
+            since: None,
         })
     }
 
@@ -334,13 +352,18 @@ impl<const N: usize> ChunkReceiver<N> {
         self.active = false;
         self.len = 0;
         self.received = 0;
+        self.asked = false;
+        self.repeats = 0;
+        self.since = None;
     }
 
     pub fn is_active(&self) -> bool {
         self.active
     }
 
-    fn acknowledgement(&self) -> Ack {
+    /// Tells the client how far it got; it goes on from there.
+    fn acknowledgement(&mut self) -> Ack {
+        self.since = None;
         Ack {
             command: self.command,
             client_id: self.client_id,
@@ -348,6 +371,38 @@ impl<const N: usize> ChunkReceiver<N> {
             length: self.received as u16,
             remaining: (self.len - self.received) as u16,
         }
+    }
+
+    /// A chunk is missing; what comes is not kept until it is there.
+    pub fn is_behind(&self) -> bool {
+        self.asked
+    }
+
+    /// A chunk is missing before this one. The client sends everything after
+    /// the acknowledged part again (xone), so this one is not kept. Those that
+    /// were on their way already bring no further acknowledgement, or it would
+    /// start over for each; [`ChunkReceiver::again`] repeats a lost one.
+    fn gap(&mut self) -> Option<Ack> {
+        (!core::mem::replace(&mut self.asked, true)).then(|| self.acknowledgement())
+    }
+
+    /// The acknowledgement to repeat if the transfer stands still; `now` is
+    /// the time on any clock that only goes forward. A client waits for the
+    /// acknowledgement of a chunk before it goes on, some after every one, and
+    /// all of them before the empty chunk that ends a transfer. If the chunk
+    /// or the acknowledgement was lost, it waits forever (xone).
+    pub fn again(&mut self, now: Duration) -> Option<Ack> {
+        if !self.active || self.repeats >= CHUNK_REPEATS {
+            return None;
+        }
+        let since = *self.since.get_or_insert(now);
+        if now.saturating_sub(since) < CHUNK_WAIT {
+            return None;
+        }
+        self.repeats += 1;
+        let ack = self.acknowledgement();
+        self.since = Some(now);
+        Some(ack)
     }
 
     pub fn accept(&mut self, packet: Packet<'_>) -> Result<ReceiveEvent<'_>, ChunkError> {
@@ -373,19 +428,20 @@ impl<const N: usize> ChunkReceiver<N> {
         let start = h.options & START != 0;
         let offset = h.chunk_offset.ok_or(ChunkError::InvalidHeader)?;
         if start {
-            if self.active {
-                if offset == self.len
-                    && h.command == self.command
-                    && h.sequence == self.sequence
-                    && h.options & !(START | ACK) == self.options
-                    && !payload.is_empty()
-                    && payload.len() <= self.received
-                    && self.data[..payload.len()] == *payload
-                {
-                    return Ok(Some(self.acknowledgement()));
-                }
-                return Err(ChunkError::ConflictingChunk);
+            // The client sent its first chunk again: our ACK was lost.
+            if self.active
+                && offset == self.len
+                && h.command == self.command
+                && h.sequence == self.sequence
+                && h.options & !(START | ACK) == self.options
+                && !payload.is_empty()
+                && payload.len() <= self.received
+                && self.data[..payload.len()] == *payload
+            {
+                return Ok((!self.asked).then(|| self.acknowledgement()));
             }
+            // Any other first chunk starts a new transfer and drops an
+            // unfinished one, as in xone.
             self.clear();
             if offset == 0 || offset > N || offset > MAX_CHUNK_LENGTH || payload.len() > offset {
                 return Err(ChunkError::InvalidLength);
@@ -404,33 +460,36 @@ impl<const N: usize> ChunkReceiver<N> {
             return Err(ChunkError::ConflictingChunk);
         }
         let offset = if start { 0 } else { offset };
-        if offset < self.received
-            && !payload.is_empty()
-            && offset
-                .checked_add(payload.len())
-                .is_some_and(|end| end <= self.received)
-            && self.data[offset..offset + payload.len()] == *payload
-        {
-            return Ok(Some(self.acknowledgement()));
-        }
-        if offset != self.received {
-            return Err(ChunkError::OutOfOrder);
-        }
-        let end = offset
-            .checked_add(payload.len())
-            .ok_or(ChunkError::InvalidLength)?;
-        if end > self.len {
-            return Err(ChunkError::InvalidLength);
-        }
         if payload.is_empty() {
-            if start || self.received != self.len {
+            if start {
                 return Err(ChunkError::InvalidLength);
+            }
+            // Not by its offset: some devices send a wrong one (xone).
+            if self.received != self.len {
+                return Ok(self.gap());
             }
             self.active = false;
             return Ok(None);
         }
+        let end = offset
+            .checked_add(payload.len())
+            .filter(|&end| end <= self.len)
+            .ok_or(ChunkError::InvalidLength)?;
+        // One that is there already, sent again.
+        if end <= self.received && self.data[offset..end] == *payload {
+            return Ok((!self.asked).then(|| self.acknowledgement()));
+        }
+        if offset > self.received {
+            return Ok(self.gap());
+        }
+        if offset < self.received {
+            return Err(ChunkError::OutOfOrder);
+        }
         self.data[offset..end].copy_from_slice(payload);
         self.received = end;
+        self.asked = false;
+        self.repeats = 0;
+        self.since = None;
         if h.options & ACK != 0 || end == self.len {
             Ok(Some(self.acknowledgement()))
         } else {
@@ -519,30 +578,90 @@ mod tests {
             receive(&mut rx, &start),
             Ok(ReceiveEvent::Acknowledge(_))
         ));
-        let conflicting = frame(6, CHUNK | START | ACK | 2, 4, 100, &[9; 58]);
-        assert_eq!(
-            receive(&mut rx, &conflicting),
-            Err(ChunkError::ConflictingChunk)
-        );
-        assert!(!rx.is_active());
-        receive(&mut rx, &start).unwrap();
+        // Any other first chunk starts over.
+        let other = frame(6, CHUNK | START | ACK | 2, 4, 100, &[9; 50]);
+        assert_eq!(acked(&mut rx, &other), Some(50));
+        assert_eq!(acked(&mut rx, &start), Some(58));
         assert_eq!(
             receive(&mut rx, &frame(6, CHUNK | 2, 4, 57, &[2; 42])),
             Err(ChunkError::OutOfOrder)
         );
-        receive(&mut rx, &start).unwrap();
+        assert!(!rx.is_active());
+        for early in [&frame(6, CHUNK | 2, 4, 59, &[2; 41]), &complete] {
+            receive(&mut rx, &start).unwrap();
+            assert_eq!(acked(&mut rx, early), Some(58));
+            rx.clear();
+        }
         assert_eq!(
-            receive(&mut rx, &frame(6, CHUNK | 2, 4, 59, &[2; 41])),
-            Err(ChunkError::OutOfOrder)
+            receive(&mut rx, &frame(6, CHUNK | START | 2, 4, 100, &[])),
+            Err(ChunkError::InvalidLength)
         );
-        receive(&mut rx, &start).unwrap();
-        assert_eq!(receive(&mut rx, &complete), Err(ChunkError::OutOfOrder));
         receive(&mut rx, &start).unwrap();
         receive(&mut rx, &next).unwrap();
         assert!(matches!(
             receive(&mut rx, &complete),
             Ok(ReceiveEvent::Complete(_))
         ));
+    }
+
+    /// How far the acknowledgement of this frame says it got, if there is one.
+    fn acked<const N: usize>(rx: &mut ChunkReceiver<N>, bytes: &[u8]) -> Option<u16> {
+        match receive(rx, bytes).unwrap() {
+            ReceiveEvent::Acknowledge(ack) => Some(ack.length),
+            ReceiveEvent::Pending => None,
+            ReceiveEvent::Complete(_) => panic!("not complete"),
+        }
+    }
+
+    /// A chunk is missing in the middle, as with a device that goes on without
+    /// waiting (xone, LucidSound LS35X).
+    #[test]
+    fn missing_chunk_is_asked_for_once() {
+        let data: Vec<u8> = (0..150).map(|n| (n * 7 + 3) as u8).collect();
+        let first = frame(4, CHUNK | START | ACK, 2, 150, &data[..58]);
+        let second = frame(4, CHUNK | ACK, 2, 58, &data[58..116]);
+        let third = frame(4, CHUNK | ACK, 2, 116, &data[116..]);
+        let end = frame(4, CHUNK, 2, 150, &[]);
+        let mut rx = ChunkReceiver::<256>::new(0).unwrap();
+        for (bytes, length) in [
+            (&first, Some(58)),
+            (&third, Some(58)),
+            (&third, None),
+            (&first, None),
+            (&end, None),
+            (&second, Some(116)),
+            (&end, Some(116)),
+            (&third, Some(150)),
+        ] {
+            assert_eq!(acked(&mut rx, bytes), length);
+        }
+        // The offset of the end does not count.
+        assert_eq!(
+            receive(&mut rx, &frame(4, CHUNK, 2, 144, &[])),
+            Ok(ReceiveEvent::Complete(&data[..]))
+        );
+    }
+
+    /// Five times at most, counted anew after each chunk.
+    #[test]
+    fn standing_transfer_is_acknowledged_again() {
+        let ms = Duration::from_millis;
+        let mut rx = ChunkReceiver::<256>::new(0).unwrap();
+        assert_eq!(rx.again(ms(0)), None);
+        receive(&mut rx, &frame(4, CHUNK | START | ACK, 2, 150, &[0; 58])).unwrap();
+        assert_eq!(rx.again(ms(1000)), None);
+        assert_eq!(rx.again(ms(1099)), None);
+        for i in 1..4 {
+            let ack = rx.again(ms(1000 + i * 100)).unwrap();
+            assert_eq!((ack.length, ack.remaining), (58, 92));
+        }
+        receive(&mut rx, &frame(4, CHUNK | ACK, 2, 58, &[0; 58])).unwrap();
+        assert_eq!(rx.again(ms(2000)), None);
+        for i in 1..=5 {
+            assert_eq!(rx.again(ms(2000 + i * 100)).unwrap().length, 116);
+        }
+        assert_eq!(rx.again(ms(9000)), None);
+        assert!(rx.is_active());
     }
 
     #[test]

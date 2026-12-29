@@ -587,8 +587,19 @@ fn disconnect<P: Pad>(log: &SharedLog, session: &mut Session<P>, key: u64) {
     control.rumble_tests.remove(&wcid);
     control.triggers.remove(&wcid);
     control.lights.remove(&wcid);
-    // Its frames are ignored from now on, so no key may stay down, and there
-    // is no sound any more.
+    // Its frames are ignored from now on, so no button or key may stay down,
+    // and there is no sound any more.
+    let held = session
+        .gip
+        .get_mut(usize::from(wcid).wrapping_sub(1))
+        .and_then(Option::as_mut)
+        .map(crate::gip::GipClient::release);
+    if let (Some(held), Some(pad)) = (held, session.pads.get_mut(&wcid))
+        && !held.is_empty()
+        && let Err(e) = pad.emit(&held)
+    {
+        rec!(log, "ctl   wcid {wcid}: controls not released: {e}");
+    }
     session.keyboards.retain(|(of, _), _| *of != wcid);
     session.audio.forget(wcid);
     session.leaving(wcid);

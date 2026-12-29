@@ -698,7 +698,8 @@ fn log_auth(log: &SharedLog, wcid: u8, actions: &[String]) {
     }
 }
 
-/// Start the authentication of gamepads again that send no keep-alives, or
+/// Repeat acknowledgements that may have been lost ([`GipClient::repeat_acks`]).
+/// Start the authentication of devices again that send no keep-alives, or
 /// give it up ([`GipClient::auth_timeout`]).
 pub fn continue_auth<IO: MtPacket, P: Pad>(
     io: &mut IO,
@@ -722,17 +723,23 @@ where
             continue;
         };
         state.set_link_protected(protected);
-        let done = state
-            .auth_timeout(now, &mut os_rng())
-            .and_then(|(outgoing, mut actions)| {
-                if actions.is_empty() {
-                    return Ok(());
-                }
-                log_auth(log, wcid, &actions);
-                apply_gip_outputs(io, log, session, wcid, address, outgoing, &mut actions)?;
-                rec!(log, "gip   wcid {wcid} timeout: {}", actions.join(", "));
-                Ok(())
+        let steps = state
+            .repeat_acks(now)
+            .and_then(|(mut outgoing, mut actions)| {
+                let (more, done) = state.auth_timeout(now, &mut os_rng())?;
+                outgoing.extend(more);
+                actions.extend(done);
+                Ok((outgoing, actions))
             });
+        let done = steps.and_then(|(outgoing, mut actions)| {
+            if actions.is_empty() {
+                return Ok(());
+            }
+            log_auth(log, wcid, &actions);
+            apply_gip_outputs(io, log, session, wcid, address, outgoing, &mut actions)?;
+            rec!(log, "gip   wcid {wcid} timeout: {}", actions.join(", "));
+            Ok(())
+        });
         if done.is_err() {
             result = done;
         }
@@ -741,7 +748,9 @@ where
 }
 
 /// Carry out what a [`GipClient`] step asked for, in order: send packets,
-/// install the key, create, feed or remove the input device.
+/// install the key, create, feed or remove the input device. After a packet
+/// that was not sent, the others and the key are left out, but not what happens
+/// on this side: the controller state counts that as done.
 pub(crate) fn apply_gip_outputs<IO: MtPacket, P: Pad>(
     io: &mut IO,
     log: &SharedLog,
@@ -755,13 +764,26 @@ where
     IO::Error: fmt::Debug,
 {
     let protected = session.encrypted.contains(&wcid);
+    let mut result = Ok(());
     for item in outgoing {
         match item {
             GipOut::Packet(packet) => {
-                client::send_gip_with(io, &session.radio, wcid, address, protected, &packet)
-                    .map_err(|e| format!("GIP send failed: {e:?}"))?;
+                if result.is_ok() {
+                    result = client::send_gip_with(
+                        io,
+                        &session.radio,
+                        wcid,
+                        address,
+                        protected,
+                        &packet,
+                    )
+                    .map_err(|e| format!("GIP send failed: {e:?}"));
+                }
             }
             GipOut::InstallKey(key) => {
+                // What comes next is for an authenticated controller.
+                result?;
+                result = Ok(());
                 client::set_client_key(io, wcid, key.as_bytes())
                     .map_err(|e| format!("key install failed: {e:?}"))?;
                 session.keyed.insert(wcid);
@@ -885,6 +907,10 @@ where
                     actions.push(format!("Chatpad Guide failed: {e}"));
                 }
             }
+            GipOut::HeadsetFailed { client, why } => notice!(
+                log,
+                "controller in slot {wcid}: headset {client} not used: {why}"
+            ),
             GipOut::Microphone { client, samples } => {
                 session.audio.microphone(log, wcid, client, &samples);
             }
@@ -920,7 +946,7 @@ where
             }
         }
     }
-    Ok(())
+    result
 }
 
 fn set_identity<P: Pad>(session: &mut Session<P>, wcid: u8, id: ControllerId) {
@@ -1268,12 +1294,9 @@ where
             if let Some(policy) = &mut session.channel_policy {
                 let _ = policy.gone(token.wcid, now);
             }
-            let rests = session.removals.contains_key(&token.wcid);
             let pad = forget_client(io, session, token.wcid)?;
-            if rests {
-                // The receiver may still report the loss.
-                session.freed.insert(token.wcid, now);
-            }
+            // The receiver may still report the loss of the old connection.
+            session.freed.insert(token.wcid, now);
             format!("association repeat, wcid {} removed{pad}; ", token.wcid)
         }
         None => String::new(),
@@ -2578,12 +2601,15 @@ mod tests {
             repeat.starts_with("association repeat, wcid 1 removed; associated "),
             "{repeat}"
         );
-        assert!(repeat.ends_with("as wcid 1"), "{repeat}");
+        // Another slot: the receiver may still report the loss of the old one.
+        assert!(repeat.ends_with("as wcid 2"), "{repeat}");
         // Windows' order after a loss: REMOVE_CLIENT, then ADD_CLIENT and a response.
-        assert_eq!(io.ms_commands(), [(2, 0), (1, 0)]);
+        assert_eq!(io.ms_commands(), [(2, 0), (1, 1)]);
         assert_eq!(io.responses_to(RX, PAD_A), 1);
         assert_eq!(session.clients.len(), 1);
-        assert_eq!(session.clients.find(&PAD_A).map(|t| t.wcid), Some(1));
+        let late = handle(&mut io, &log, &mut session, &Owned::ClientLost(1));
+        assert!(late.is_ok());
+        assert_eq!(session.clients.find(&PAD_A).map(|t| t.wcid), Some(2));
         assert!(session.gip[0].is_none());
         assert!(session.encrypted.is_empty());
         assert_eq!((session.associations, session.reassociations), (1, 1));
@@ -2708,7 +2734,7 @@ mod tests {
         let failed = handle(&mut io, &log, &mut session, &Owned::Association(PAD_A));
         assert!(failed.is_err());
         // Old client removed, new ADD_CLIENT undone after the send failed.
-        assert_eq!(io.ms_commands(), [(2, 0), (1, 0), (2, 0)]);
+        assert_eq!(io.ms_commands(), [(2, 0), (1, 1), (2, 1)]);
         assert!(session.clients.is_empty());
     }
 
@@ -3047,11 +3073,11 @@ mod tests {
 
         handle(&mut io, &log, &mut session, &Owned::Association(PAD_B))
             .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(io.ms_commands(), [(2, 1), (1, 1)]);
+        assert_eq!(io.ms_commands(), [(2, 1), (1, 2)]);
         assert_eq!(io.responses_to(RX, PAD_B), 1);
         assert_eq!(io.responses_to(RX, PAD_A), 0);
         assert_eq!(session.clients.find(&PAD_A).map(|t| t.wcid), Some(1));
-        assert_eq!(session.clients.find(&PAD_B).map(|t| t.wcid), Some(2));
+        assert_eq!(session.clients.find(&PAD_B).map(|t| t.wcid), Some(3));
         assert!(session.gip[0].is_some());
         assert!(session.gip[1].is_none());
         assert_eq!(session.encrypted.iter().copied().collect::<Vec<_>>(), [1]);
@@ -3790,6 +3816,64 @@ mod tests {
         assert_eq!(session.pads.len(), 1);
     }
 
+    /// A packet that is not sent takes nothing away on this side: the input
+    /// device is made, input arrives and the accessory is gone.
+    #[test]
+    fn a_failed_send_leaves_out_only_packets() {
+        let mut io = RecIo::default();
+        let log = test_log();
+        let mut session = session_with(&mut io, &log, 1, true);
+        apply(&mut io, &log, &mut session, 1, vec![chatpad(2)]);
+        io.fail_gip = 1;
+        let address = session.clients.address(1).unwrap_or_default();
+        let press = InputChange {
+            kind: ruxone_controller::EV_KEY,
+            code: ruxone_controller::BTN_MODE,
+            value: 1,
+        };
+        let outgoing = vec![
+            GipOut::Packet(vec![0x05, 0x20, 1, 1, 0]),
+            GipOut::PadCreate(SERIES_S, Box::new(Gamepad::new(Features::default()))),
+            GipOut::Packet(vec![0x05, 0x20, 2, 1, 0]),
+            GipOut::Input(vec![press]),
+            GipOut::AccessoryDetached { client: 2 },
+        ];
+        let actions = &mut Vec::new();
+        let result = apply_gip_outputs(&mut io, &log, &mut session, 1, address, outgoing, actions);
+        assert!(result.is_err_and(|e| e.contains("GIP send failed")));
+        assert!(io.gip_sent().is_empty(), "not the second one either");
+        assert_eq!(created_pads()[0].1.borrow().emitted, [vec![press]]);
+        assert!(session.keyboards.is_empty());
+    }
+
+    /// Without the controller's last message there is no key, and what
+    /// follows is left out.
+    #[test]
+    fn a_failed_send_keeps_the_key_back() {
+        use crate::gip::tests::{authenticate, series_s_announce, series_s_identify};
+        for fail in [0, 1] {
+            let mut client = GipClient::new().unwrap_or_else(|e| panic!("{e}"));
+            let run = authenticate(&mut client, &series_s_announce(), &series_s_identify());
+            let key = run.key.unwrap_or_else(|| panic!("no key"));
+            let mut io = RecIo::default();
+            let log = test_log();
+            let mut session = session_with(&mut io, &log, 1, true);
+            io.fail_gip = fail;
+            let address = session.clients.address(1).unwrap_or_default();
+            let outgoing = vec![
+                GipOut::Packet(vec![0x06, 0x20, 1, 2, 1, 0]),
+                GipOut::InstallKey(key),
+                GipOut::PadCreate(SERIES_S, Box::new(Gamepad::new(Features::default()))),
+            ];
+            let actions = &mut Vec::new();
+            let result =
+                apply_gip_outputs(&mut io, &log, &mut session, 1, address, outgoing, actions);
+            assert_eq!(result.is_ok(), fail == 0);
+            assert_eq!(session.keyed.contains(&1), fail == 0);
+            assert_eq!(session.pads.contains_key(&1), fail == 0);
+        }
+    }
+
     /// Only without a key in the receiver does a failed step undo the
     /// authentication.
     #[test]
@@ -4415,6 +4499,34 @@ mod tests {
         assert_eq!(session.status().controllers.len(), 1);
     }
 
+    /// What the controller holds as it is switched off is let go, since its
+    /// frames are ignored from then on.
+    #[test]
+    fn held_buttons_are_released_at_power_off() {
+        let mut io = RecIo::default();
+        let log = test_log();
+        let mut session = session_with(&mut io, &log, 1, true);
+        create_pad(&mut io, &log, &mut session, 1);
+        if let Some(gip) = &mut session.gip[0] {
+            gip.set_test_gamepad(Gamepad::new(Features::default()));
+        }
+        // A, the left trigger and the left stick.
+        let mut frame = [0u8; 4 + 14];
+        frame[..5].copy_from_slice(&[0x20, 0, 5, 14, 0x10]);
+        (frame[6], frame[11]) = (200, 0x40);
+        handle_gip(&mut io, &log, &mut session, 1, &frame).unwrap_or_else(|e| panic!("{e}"));
+        let control = controlled(&mut session);
+        control.push(Request::Disconnect(1));
+        serve_control(&mut io, &log, &mut session);
+        let pads = created_pads();
+        let mut held = std::collections::BTreeMap::new();
+        for change in pads[0].1.borrow().emitted.iter().flatten() {
+            held.insert((change.kind, change.code), change.value);
+        }
+        assert!(held.len() >= 3, "{held:?}");
+        assert!(held.values().all(|&value| value == 0), "{held:?}");
+    }
+
     /// As if nobody had touched any controller for `minutes` minutes.
     fn leave_alone(session: &mut Session<FakePad>, minutes: u32) {
         for idle in session.control.idle.values_mut() {
@@ -4629,6 +4741,37 @@ mod tests {
         let sent = io.gip_sent();
         assert_eq!(sent.len(), 1);
         assert_eq!(&sent[0].1[4..], &[0, 3, 47]);
+    }
+
+    /// A controller that authenticates late gets its ID, and with it its
+    /// settings and its Guide light, only then.
+    #[test]
+    fn a_late_id_brings_the_settings_and_the_light() {
+        use ruxone_controller::{GuideLight, Profile};
+        let mut io = RecIo::default();
+        let log = test_log();
+        let mut session = session_with(&mut io, &log, 1, true);
+        session.encrypted.insert(1);
+        let id = crate::identity::IdentityKey::from_bytes([7; 32]).controller_id(b"late");
+        let profile = Profile {
+            guide: Some(GuideLight {
+                mode: 1,
+                brightness: 5,
+            }),
+            ..Profile::default()
+        };
+        let control = TuningControl::default();
+        control.0.borrow_mut().0.insert(id.to_hex(), profile);
+        session.control.set(Box::new(control));
+        set_identity(&mut session, 1, ControllerId::unstable());
+        serve_control(&mut io, &log, &mut session);
+        assert!(io.gip_sent().is_empty());
+        set_identity(&mut session, 1, id);
+        serve_control(&mut io, &log, &mut session);
+        serve_control(&mut io, &log, &mut session);
+        let sent = io.gip_sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(&sent[0].1[4..], &[0, 1, 5]);
     }
 
     #[test]

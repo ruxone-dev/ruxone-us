@@ -695,6 +695,30 @@ impl Gamepad {
         changes
     }
 
+    /// Let go of every control; the profile of an Elite stays. The returned
+    /// changes are what moved.
+    pub fn release(&mut self) -> Changes {
+        let mut changes = Changes::new();
+        if let Some(other) = self.other {
+            for &key in other.keys() {
+                self.set_other(other, &mut changes, (EV_KEY, key, 0));
+            }
+            for axis in other.axes() {
+                self.set_other(other, &mut changes, (EV_ABS, axis.code, 0));
+            }
+            return changes;
+        }
+        for index in 0..remap::BUTTONS.len() {
+            self.hold(Self::button_slot(index), false);
+        }
+        self.emit_keys(&mut changes);
+        self.raw = RawSticks::default();
+        for axis in AXES {
+            self.axis(&mut changes, axis.code, 0);
+        }
+        changes
+    }
+
     /// Use `tuning` from now on. The axes are worked out again from the
     /// last report, so a stick held still shows the new setting at once;
     /// the returned changes are what moved.
@@ -1051,6 +1075,40 @@ mod tests {
             .collect();
         out.sort_unstable();
         out.into_iter().map(|(_, code, v)| (code, v)).collect()
+    }
+
+    /// Everything that moved goes back, once; an Elite's profile stays.
+    #[test]
+    fn release_lets_go_of_every_control() {
+        let elite = Features {
+            paddles: Paddles::Elite,
+            ..Features::default()
+        };
+        let mut setup = WheelSetup::new(DeviceClass::Wheel, None);
+        setup.config(&[16, 10, 10, 10, 8, 0, 0, 0, 0, 0, 0]);
+        let wheel = setup.state(&[0x5a; 64]).unwrap();
+        let devices = [
+            Gamepad::new(elite),
+            Gamepad::instrument(Instrument::Drums),
+            Gamepad::instrument(Instrument::Jaguar),
+            Gamepad::stick(ArcadeStick::from_config(&[8, 1, 1, 10]).unwrap()),
+            Gamepad::wheel(wheel),
+        ];
+        for mut pad in devices {
+            let mut held = std::collections::BTreeMap::new();
+            let mut note = |changes: Changes| {
+                for c in changes.as_slice() {
+                    held.insert((c.kind, c.code), c.value);
+                }
+            };
+            note(pad.input(&[0x5a; 64]).unwrap());
+            note(pad.virtual_key(&[1, VIRTUAL_KEY_GUIDE]).unwrap());
+            note(pad.release());
+            assert!(pad.release().is_empty(), "{}", pad.name());
+            held.remove(&(EV_ABS, ABS_PROFILE));
+            assert!(held.len() > 3, "{}", pad.name());
+            assert!(held.values().all(|&v| v == 0), "{}: {held:?}", pad.name());
+        }
     }
 
     const XBOX_ONE: Features = Features {

@@ -38,6 +38,8 @@ Reading a register while the firmware starts, instead of a pause (`wait_reading`
 
 Removing a controller that never sends a GIP message (`remove_silent` in `crates/session/src/runtime.rs`), letting its slot rest for a second and ignoring frames from another sender follow `XONE_DONGLE_HANDSHAKE_TIMEOUT` and its helpers in xone's `transport/dongle.c` at commit `fcfc63c1a6af2be45d0efc5335c154bb31a26c47` by gabrielaguiar96 (GPL-2.0-or-later). No code is copied.
 
+Acknowledging only what came before a missing chunk, repeating an acknowledgement every 100 ms up to five times (`ChunkReceiver` in `crates/protocol/src/chunk.rs`), and ignoring an announce within 100 ms of the last identify request (`just_asked` in `crates/session/src/gip.rs`) follow `bus/protocol.c` in xone at commits `0795d8b8fbcfe07178c3936cdac6de12c39aa07f`, `5ff4b54e90ba229dc369475713555f07020d04f7` and `1f7b8419b8c3dfe48d2e9868130d72c5acede54d` by Gabriel Aguiar (gabrielaguiar96), the last two based on a patch by Audience9986 (GPL-2.0-or-later). No code is copied.
+
 The place of the hardware version in the announce (`parse_announce` in `crates/protocol/src/lib.rs`) follows xone's `bus/protocol.c` at commit `0a7b122c693861a3012117850905da9f69ff9237` by Philip Karopka (GPL-2.0-or-later). No code is copied.
 
 The headsets that play nothing without authentication (`SILENT_WITHOUT_AUTH` in `crates/session/src/gip/headset.rs`) are those of `GIP_HS_CHECK_AUTH_IDS` in xone's `driver/headset.c` at commit `e3785d7`; Copyright (C) 2021 Severin von Wnuck-Lipinski and xone contributors (GPL-2.0-or-later).

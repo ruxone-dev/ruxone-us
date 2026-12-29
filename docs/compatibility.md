@@ -28,7 +28,7 @@ This page is about the userspace driver `ruxone-usd`. The two exceptions are at 
 | Both controllers at once, reconnect | Works with the `ruxone-dev` tool: with the Xbox One and the Series S connected together, input from each reached only its own gamepad and rumble sent to one gamepad was felt only on that controller (both at once on both); a controller switched off and on again got a new working gamepad while the other kept its own; after a full `ruxone-dev` restart both reconnected by themselves within 3 s. Two runs | Hardware |
 | Daemon (`ruxone-usd`) | Works: from a cold and a warm receiver, the Xbox One and the Series S connected without a pairing window, independent input and rumble, a controller switched off and on got a new gamepad, after a daemon restart both reconnected by themselves; pairing from the receiver's own button for both controllers. Beacon stops on exit. One run per item, in a VM | Hardware |
 | GIP chunk reassembly and sending | Used for identify and authentication on both controllers | Hardware |
-| GIP chunk resend after a lost ACK, gamepad mapping, client slots | Fixture tests only | Unit tests from xone-derived layouts |
+| GIP chunk resend after a lost ACK or a missing chunk (reported for the LucidSound LS35X in xone), gamepad mapping, client slots | Fixture tests only | Unit tests from xone-derived layouts |
 
 Native runs cover a manually started daemon and the source-installed service on Arch Linux. See [Installed userspace service](hardware-results.md#installed-userspace-service). A tester has tried one more receiver model and an Elite Series 2, see [Community reports](#community-reports). The other receivers, the first Elite and the Adaptive Controller remain untested.
 

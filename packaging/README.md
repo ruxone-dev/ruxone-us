@@ -74,7 +74,7 @@ copr-cli build ruxone ruxone-apps-VERSION-1.fc45.src.rpm
 
 The website can do it, too: **New Build** takes the addresses of the two files on the release pages.
 
-There the recipe leaves `ruxone-firmware` out, because COPR sets the macro `copr_username`; `--without firmware` does the same elsewhere. COPR does not allow packages that download proprietary files while they are built, and Fedora has not been asked about one that does so when it is installed. `ruxone-us` and `ruxoned` from COPR print the command that downloads the firmware after you accepted Microsoft's terms (`sudo ruxone-us-fetch-firmware --accept-terms`), and the desktop app can do it, too. The kernel modules ruxone and ruxone-c have no RPM, so they are not in COPR.
+There the recipe leaves `ruxone-firmware` out, because COPR sets the macro `copr_username`; `--without firmware` does the same elsewhere. COPR does not allow packages that download proprietary files while they are built, and Fedora has not been asked about one that does so when it is installed. `ruxone-us` and `ruxoned` from COPR print the command that downloads the firmware after you accepted Microsoft's terms (`sudo ruxone-us-fetch-firmware --accept-terms`), and the desktop app can do it, too. The kernel modules ruxone and ruxone-c have recipes of their own in their repositories; they are not in COPR yet.
 
 Whoever has `ruxone-firmware` from another build, for example from a GitHub release, has to remove it before changing to COPR, because it must have the same version as `ruxone-us` or `ruxoned`. Run `sudo dnf remove --no-autoremove ruxone-firmware`, install from COPR, then download the firmware with the command above: removing the package removes the firmware, too.
 
