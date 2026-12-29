@@ -741,7 +741,9 @@ where
 }
 
 /// Carry out what a [`GipClient`] step asked for, in order: send packets,
-/// install the key, create, feed or remove the input device.
+/// install the key, create, feed or remove the input device. After a packet
+/// that was not sent, the others and the key are left out, but not what happens
+/// on this side: the controller state counts that as done.
 pub(crate) fn apply_gip_outputs<IO: MtPacket, P: Pad>(
     io: &mut IO,
     log: &SharedLog,
@@ -755,13 +757,26 @@ where
     IO::Error: fmt::Debug,
 {
     let protected = session.encrypted.contains(&wcid);
+    let mut result = Ok(());
     for item in outgoing {
         match item {
             GipOut::Packet(packet) => {
-                client::send_gip_with(io, &session.radio, wcid, address, protected, &packet)
-                    .map_err(|e| format!("GIP send failed: {e:?}"))?;
+                if result.is_ok() {
+                    result = client::send_gip_with(
+                        io,
+                        &session.radio,
+                        wcid,
+                        address,
+                        protected,
+                        &packet,
+                    )
+                    .map_err(|e| format!("GIP send failed: {e:?}"));
+                }
             }
             GipOut::InstallKey(key) => {
+                // What comes next is for an authenticated controller.
+                result?;
+                result = Ok(());
                 client::set_client_key(io, wcid, key.as_bytes())
                     .map_err(|e| format!("key install failed: {e:?}"))?;
                 session.keyed.insert(wcid);
@@ -920,7 +935,7 @@ where
             }
         }
     }
-    Ok(())
+    result
 }
 
 fn set_identity<P: Pad>(session: &mut Session<P>, wcid: u8, id: ControllerId) {
@@ -3788,6 +3803,64 @@ mod tests {
         FAIL_CREATE.with(|f| f.set(false));
         assert!(session.keyboards.is_empty());
         assert_eq!(session.pads.len(), 1);
+    }
+
+    /// A packet that is not sent takes nothing away on this side: the input
+    /// device is made, input arrives and the accessory is gone.
+    #[test]
+    fn a_failed_send_leaves_out_only_packets() {
+        let mut io = RecIo::default();
+        let log = test_log();
+        let mut session = session_with(&mut io, &log, 1, true);
+        apply(&mut io, &log, &mut session, 1, vec![chatpad(2)]);
+        io.fail_gip = 1;
+        let address = session.clients.address(1).unwrap_or_default();
+        let press = InputChange {
+            kind: ruxone_controller::EV_KEY,
+            code: ruxone_controller::BTN_MODE,
+            value: 1,
+        };
+        let outgoing = vec![
+            GipOut::Packet(vec![0x05, 0x20, 1, 1, 0]),
+            GipOut::PadCreate(SERIES_S, Box::new(Gamepad::new(Features::default()))),
+            GipOut::Packet(vec![0x05, 0x20, 2, 1, 0]),
+            GipOut::Input(vec![press]),
+            GipOut::AccessoryDetached { client: 2 },
+        ];
+        let actions = &mut Vec::new();
+        let result = apply_gip_outputs(&mut io, &log, &mut session, 1, address, outgoing, actions);
+        assert!(result.is_err_and(|e| e.contains("GIP send failed")));
+        assert!(io.gip_sent().is_empty(), "not the second one either");
+        assert_eq!(created_pads()[0].1.borrow().emitted, [vec![press]]);
+        assert!(session.keyboards.is_empty());
+    }
+
+    /// Without the controller's last message there is no key, and what
+    /// follows is left out.
+    #[test]
+    fn a_failed_send_keeps_the_key_back() {
+        use crate::gip::tests::{authenticate, series_s_announce, series_s_identify};
+        for fail in [0, 1] {
+            let mut client = GipClient::new().unwrap_or_else(|e| panic!("{e}"));
+            let run = authenticate(&mut client, &series_s_announce(), &series_s_identify());
+            let key = run.key.unwrap_or_else(|| panic!("no key"));
+            let mut io = RecIo::default();
+            let log = test_log();
+            let mut session = session_with(&mut io, &log, 1, true);
+            io.fail_gip = fail;
+            let address = session.clients.address(1).unwrap_or_default();
+            let outgoing = vec![
+                GipOut::Packet(vec![0x06, 0x20, 1, 2, 1, 0]),
+                GipOut::InstallKey(key),
+                GipOut::PadCreate(SERIES_S, Box::new(Gamepad::new(Features::default()))),
+            ];
+            let actions = &mut Vec::new();
+            let result =
+                apply_gip_outputs(&mut io, &log, &mut session, 1, address, outgoing, actions);
+            assert_eq!(result.is_ok(), fail == 0);
+            assert_eq!(session.keyed.contains(&1), fail == 0);
+            assert_eq!(session.pads.contains_key(&1), fail == 0);
+        }
     }
 
     /// Only without a key in the receiver does a failed step undo the

@@ -1558,7 +1558,7 @@ pub(crate) mod tests {
         auth_headers: Vec<(u8, u8)>,
         /// Every AUTH packet the host sent, whole.
         auth_packets: Vec<Vec<u8>>,
-        pub(super) key: Option<SessionKey>,
+        pub(crate) key: Option<SessionKey>,
         /// Outputs other than packets and the key, in order.
         pub(super) others: Vec<GipOut>,
         fake: ruxone_auth::testing::FakeController,
