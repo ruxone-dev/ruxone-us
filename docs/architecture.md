@@ -112,7 +112,7 @@ sudo target/release/ruxone-usd --bus none --state-dir /var/lib/ruxone-us-dev
 - A controller the receiver fails to remove is gone for apps and games at once; the removal is tried again every second, and so is the receiver's own light.
 - A pairing window that cannot be opened completely is closed again. One that cannot be closed is tried again every second.
 
-**Headsets that never get ready.** A receiver carries four headsets, two of them in stereo. One that does not agree on a sound format, or whose link is not encrypted, within 30 s gives its place back, and the journal says why. It tries again when it announces itself again.
+**Headsets that never get ready.** A receiver carries four headsets, two of them in stereo. One that does not agree on a sound format, or whose link is not encrypted, within 30 s gives its place back, and the journal says why. One plugged into a controller tries again when it announces itself again, one of its own when it connects again.
 
 **Silent controllers.** A controller that sent no GIP message within 30 s after it associated is removed as if the receiver had reported its loss: it would keep its slot and the light on, and no channel move starts while a controller has no protected link. One that has sent anything stays, whatever became of its authentication, since instruments do not authenticate. The slot of such a controller, of one that did not leave after its power-off message, of one that associated again, and of a failed association is not used again for 1 s if another is free, because the receiver may still report the old controller's loss. Frames whose sender (address 2) is not the controller that has the slot are ignored.
 

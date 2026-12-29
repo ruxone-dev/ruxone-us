@@ -613,8 +613,11 @@ impl GipClient {
                 Some(data.to_vec())
             }
             Ok(ReceiveEvent::Pending) => {
-                self.chunk_moved(h);
-                self.chunk_since_announce = true;
+                // One that was not kept is no progress.
+                if !self.chunks.is_behind() {
+                    self.chunk_moved(h);
+                    self.chunk_since_announce = true;
+                }
                 None
             }
             Err(e) => {
@@ -2205,6 +2208,33 @@ pub(crate) mod tests {
             accessory.asked = ago;
         }
         assert_eq!(asked(&mut state, &other), 1);
+    }
+
+    /// Chunks after a lost one are not kept, so they neither hold up a new
+    /// identify request nor a new try of the authentication.
+    #[test]
+    fn chunks_after_a_lost_one_are_no_progress() {
+        let part = |command: u8, options: u8, offset: [u8; 2]| {
+            let head = [command, options, 0x02, 0x7a, offset[0], offset[1]];
+            [&head[..], &[0x22; 122]].concat()
+        };
+        let mut state = GipClient::new().unwrap_or_else(|e| panic!("{e}"));
+        gip_step(&mut state, &series_s_announce());
+        // 122 and 366 of 488 bytes; 122 to 366 are missing.
+        gip_step(&mut state, &part(0x04, 0xf0, [0xe8, 0x03]));
+        gip_step(&mut state, &part(0x04, 0xb0, [0xee, 0x02]));
+        gip_step(&mut state, &series_s_announce());
+        gip_step(&mut state, &part(0x04, 0xb0, [0xee, 0x02]));
+        let (out, _) = gip_step(&mut state, &series_s_announce());
+        assert_eq!(out.last().map(|p| p[0]), Some(gip_command::IDENTIFY));
+
+        let mut state = identified_client();
+        gip_step(&mut state, &STATUS);
+        gip_step(&mut state, &part(0x06, 0xf0, [0xe8, 0x03]));
+        gip_step(&mut state, &part(0x06, 0xb0, [0xee, 0x02]));
+        let progress = state.auth_progress;
+        gip_step(&mut state, &part(0x06, 0xb0, [0xee, 0x02]));
+        assert_eq!(state.auth_progress, progress);
     }
 
     /// A chunk or its acknowledgement is lost: the controller and an

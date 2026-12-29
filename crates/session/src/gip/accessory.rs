@@ -52,6 +52,10 @@ impl Accessory {
         self.device
     }
 
+    pub(super) fn is_headset(&self) -> bool {
+        self.class == Some(DeviceClass::Headset)
+    }
+
     /// [`ChunkReceiver::again`]
     pub(super) fn repeat_ack(&mut self, clock: Duration) -> Option<Ack> {
         self.chunks.again(clock)
@@ -78,7 +82,7 @@ impl Accessory {
             }
             Ok(ReceiveEvent::Complete(data)) => Ok(Some(data.to_vec())),
             Ok(ReceiveEvent::Pending) => {
-                self.chunk_since_announce = true;
+                self.chunk_since_announce |= !self.chunks.is_behind();
                 Ok(None)
             }
             Err(e) => {
@@ -109,6 +113,7 @@ impl GipClient {
             return self.accessory_announce(client, packet.payload, outgoing, actions);
         }
         let second = self.has_chatpad();
+        let without_place = self.headset_without_place(client);
         // Only an announce makes an accessory known.
         let Some(accessory) = self.accessories.get_mut(&client) else {
             actions.push(format!("client {client} {} ignored", gip_name(h.command)));
@@ -155,6 +160,10 @@ impl GipClient {
                     self.headset_start(client, device, data, outgoing, actions)?;
                 }
             }
+            gip_command::IDENTIFY if internal && without_place => {
+                let device = accessory.device;
+                self.headset_start(client, device, data, outgoing, actions)?;
+            }
             gip_command::STATUS
                 if internal && ruxone_protocol::status_connected(data) == Some(false) =>
             {
@@ -198,7 +207,8 @@ impl GipClient {
             return Ok(());
         }
         // The same one announced again after it was attached stays attached
-        // and is only asked again, as in xone (which ignores the reply).
+        // and is only asked again, as in xone (which ignores the reply; here it
+        // starts a headset that has no place).
         // Otherwise it is new, replaced, or its identify reply was lost.
         let same = self
             .accessories

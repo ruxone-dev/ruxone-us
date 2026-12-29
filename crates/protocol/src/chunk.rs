@@ -373,6 +373,11 @@ impl<const N: usize> ChunkReceiver<N> {
         }
     }
 
+    /// A chunk is missing; what comes is not kept until it is there.
+    pub fn is_behind(&self) -> bool {
+        self.asked
+    }
+
     /// A chunk is missing before this one. The client sends everything after
     /// the acknowledged part again (xone), so this one is not kept. Those that
     /// were on their way already bring no further acknowledgement, or it would
