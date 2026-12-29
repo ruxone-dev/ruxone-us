@@ -10,7 +10,7 @@ Use Xbox controllers wirelessly on Linux with Microsoft's Xbox Wireless Adapter.
 
 **Written with AI.** The code, tests and documentation of this project were written with Claude and Codex. A person decides what is built and tries it with real controllers. [What was tested](docs/compatibility.md) lists what has run on real hardware and what has not.
 
-**Status: experimental.** It is tested with one receiver model and two controllers. The [releases](https://github.com/ruxone-dev/ruxone-us/releases) have packages for some distributions, and Fedora 44 and 45 get them [from COPR](docs/install.md#fedora-from-copr); below is the installation from source. It is the driver of this project for people who do not want a kernel module, or whose system cannot build one. If you do want one, start with [ruxone](https://github.com/ruxone-dev/ruxone).
+**Status: experimental.** We test it with one receiver model and two controllers; a tester reported a second receiver and an Elite Series 2. The [releases](https://github.com/ruxone-dev/ruxone-us/releases) have packages for some distributions, and Fedora 44 and 45 get them [from COPR](docs/install.md#fedora-from-copr); below is the installation from source. It is the driver of this project for people who do not want a kernel module, or whose system cannot build one. If you do want one, start with [ruxone](https://github.com/ruxone-dev/ruxone).
 
 It does not handle cables or Bluetooth: the kernel's xpad and xpadneo do that and can stay installed. [Which driver to use](docs/comparison.md) compares it with xone and others, and with the project's kernel modules, `ruxone` in Rust and its backup `ruxone-c` in C. Those two are shaped like [`xbox_gip`](https://lore.kernel.org/linux-input/20260912030426.2997003-1-vi@endrift.com/), a proposed kernel driver that does not support Microsoft's receiver yet, which would make a later move to it easier; none is decided. ruxone-us stays a driver of its own.
 
@@ -28,7 +28,7 @@ Reasons to try ruxone-us:
 - **No root for everyday things** such as pairing or switching a controller off.
 - **Trigger motors in games,** if you switch them on.
 
-It is tested with one receiver model and two controllers. [Which driver to use](docs/comparison.md) has the full comparison, also where xone is better.
+It is tested with two receiver models and three controllers, one of each by a tester. [Which driver to use](docs/comparison.md) has the full comparison, also where xone is better.
 
 ## Supported hardware
 
@@ -37,7 +37,7 @@ It is tested with one receiver model and two controllers. [Which driver to use](
 | Receiver | USB ID | Status |
 | --- | --- | --- |
 | Slim Xbox Wireless Adapter | `045e:02fe` | Tested |
-| Original Xbox Wireless Adapter | `045e:02e6` | Hardware-unverified |
+| Original Xbox Wireless Adapter | `045e:02e6` | Works with an Elite Series 2 ([community report](https://github.com/ruxone-dev/ruxone-us/issues/2)); replug and cold start not verified |
 | Built in (some ASUS and Lenovo PCs) | `045e:02f9` | Hardware-unverified |
 | Built in (Surface Book 2) | `045e:091e` | Hardware-unverified |
 
@@ -45,7 +45,8 @@ It is tested with one receiver model and two controllers. [Which driver to use](
 | --- | --- |
 | Xbox One (model 1708) | Tested |
 | Xbox Series X\|S | Tested (one Series S) |
-| Other Xbox One models, Elite, Elite Series 2, Adaptive Controller | Hardware-unverified |
+| Xbox Elite Series 2 | Works, firmware 5.23 ([community report](https://github.com/ruxone-dev/ruxone-us/issues/2)); which paddle is which, and the profile switch, not checked |
+| Other Xbox One models, Elite, Adaptive Controller | Hardware-unverified |
 | Licensed pads that pair with Microsoft's receiver | Hardware-unverified |
 | Headset on the controller's 3.5 mm jack | Tested |
 | Other headsets, Rock Band 4 guitars and drums | Hardware-unverified |

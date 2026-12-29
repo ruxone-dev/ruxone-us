@@ -9,9 +9,9 @@
 - **[xone]:** proven on far more hardware than any of the three. Take it for a receiver, controller, wireless headset, Chatpad or Rock Band instrument that [we have not tested](compatibility.md), or for one driver for receiver and cable.
 - **Cable only:** [xpad], already part of Linux. **Bluetooth:** [xpadneo].
 
-All three drivers of this project are experimental: they are tested with one receiver model and two controllers.
+All three drivers of this project are experimental: they are tested with one receiver model and two controllers. A tester tried ruxone-us with a second receiver model and an Elite Series 2, too.
 
-Below, ruxone-us is compared first with the other two drivers of the project, then with the drivers of other projects. State: 27 December 2026.
+Below, ruxone-us is compared first with the other two drivers of the project, then with the drivers of other projects. State: 29 December 2026.
 
 ## The three ruxone drivers
 
@@ -43,7 +43,7 @@ ruxone-us is also the reference for the other two: what it finds out about the r
 
 |  | **ruxone-us** | [ruxone](https://github.com/ruxone-dev/ruxone) | [ruxone-c](https://github.com/ruxone-dev/ruxone-c) |
 | --- | --- | --- | --- |
-| Installing on a real computer | Tried on one PC, Arch Linux | Tried on one laptop, with Fedora 45, Arch Linux and Xubuntu 26.10, and on one PC, Arch Linux | Tried on one laptop, with Fedora 45, Arch Linux and Xubuntu 26.10, and on one PC, Arch Linux |
+| Installing on a real computer | Tried on one PC, Arch Linux, and by a tester on CachyOS | Tried on one laptop, with Fedora 45, Arch Linux and Xubuntu 26.10, and on one PC, Arch Linux | Tried on one laptop, with Fedora 45, Arch Linux and Xubuntu 26.10, and on one PC, Arch Linux |
 | Buttons, sticks, triggers, rumble, reconnecting | Tried with both | Tried with both | Tried with both |
 | Two controllers at once | Tried | Tried | Tried |
 | Pairing | Tried with both | Tried with a Series S that the receiver already knew | Tried with a Series S that the receiver already knew |
@@ -60,10 +60,12 @@ ruxone-us is also the reference for the other two: what it finds out about the r
 | Wireless headsets | Written, not tried | Written, not tried | Written, not tried |
 | Chatpad (off by default) | Written, not tried | Written, not tried | Written, not tried |
 | Rock Band 4 guitars and drums, arcade sticks, wheels | Written, not tried | Written, not tried | Written, not tried |
-| Elite paddles, Adaptive Controller | Written, not tried | Written, not tried | Written, not tried |
+| Elite Series 2 | Tried by a tester: controls, rumble, four paddle keys ([community report](https://github.com/ruxone-dev/ruxone-us/issues/2)) | Written, not tried | Written, not tried |
+| Elite, Adaptive Controller | Written, not tried | Written, not tried | Written, not tried |
 | Controllers that fail authentication | Xbox One and Series S do not stay connected, others not tried | The same | The same |
 | More than one receiver | Written, not tried | Written, not tried | Written, not tried |
-| Receivers `045e:02e6`, `02f9` and `091e` | Written, not tried | Written, not tried | Written, not tried |
+| Receiver `045e:02e6` | Tried by a tester with an Elite Series 2 ([community report](https://github.com/ruxone-dev/ruxone-us/issues/2)) | Written, not tried | Written, not tried |
+| Receivers `045e:02f9` and `091e` | Written, not tried | Written, not tried | Written, not tried |
 | Recovery when the receiver does not take a message | Written, not tried | Written, not tried | Written, not tried |
 
 [Compatibility](compatibility.md) has the details for ruxone-us.

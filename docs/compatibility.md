@@ -30,11 +30,11 @@ This page is about the userspace driver `ruxone-usd`. The two exceptions are at 
 | GIP chunk reassembly and sending | Used for identify and authentication on both controllers | Hardware |
 | GIP chunk resend after a lost ACK, gamepad mapping, client slots | Fixture tests only | Unit tests from xone-derived layouts |
 
-Native runs cover a manually started daemon and the source-installed service on Arch Linux. Other receiver models and Elite or Adaptive controllers remain untested. See [Installed userspace service](hardware-results.md#installed-userspace-service).
+Native runs cover a manually started daemon and the source-installed service on Arch Linux. See [Installed userspace service](hardware-results.md#installed-userspace-service). A tester has tried one more receiver model and an Elite Series 2, see [Community reports](#community-reports). The other receivers, the first Elite and the Adaptive Controller remain untested.
 
 ## Coexistence with Bluetooth input
 
-[Issue #3](https://github.com/ruxone-dev/ruxone-us/issues/3) records an AnnePro2 keyboard that connected but had no input device on CachyOS, kernel 7.4.0-6-cachyos, BlueZ 5.88. The UHID ownership rule left a capability-restricted `bluetoothd` without device access. Adding an explicit root read/write ACL and restarting Bluetooth restored keyboard registration; on 2026-12-29 the reporter confirmed that typing worked after this workaround. The permanent rule instead keeps root ownership and grants access to the Ruxone service group, because logind may remove named user ACLs during session changes. Automated tests use temporary files only ([fixture evidence](tests-without-controllers.md#uhid-permissions)). Physical typing with the permanent rule on the reporter's PC and concurrent physical Ruxone Chatpad operation were not verified.
+[Issue #3](https://github.com/ruxone-dev/ruxone-us/issues/3) records an AnnePro2 keyboard that connected but had no input device on CachyOS, kernel 7.4.0-6-cachyos, BlueZ 5.88. The UHID ownership rule left a capability-restricted `bluetoothd` without device access. Adding an explicit root read/write ACL and restarting Bluetooth restored keyboard registration; on 2026-12-29 the reporter confirmed that typing worked after this workaround. The permanent rule instead keeps root ownership and grants access to the Ruxone service group, because logind may remove named user ACLs during session changes. Automated tests use temporary files only ([fixture evidence](tests-without-controllers.md#uhid-permissions)). With the permanent rule the reporter's keyboard [works after a reboot](https://github.com/ruxone-dev/ruxone-us/issues/3) of their PC (2026-12-29). A real Chatpad at the same time was not verified.
 
 **Maintainer VM report, 2026-12-29:** [VectorWpl's review of PR #4](https://github.com/ruxone-dev/ruxone-us/pull/4#pullrequestreview-6543477576) reproduced the original failure with a simulated Bluetooth LE keyboard on Arch with BlueZ 5.88. The group ACL restored typing, but reboots of Arch and Fedora virtual machines (systemd 262) exposed an empty ACL mask after boot-time static-node setup reset the mode to `0600`. With an explicit `m::rw` in the ACL rule, typing and the `kernel_keyboard` Chatpad keyboard-creation test as the service account passed after reboots of both VMs, with SELinux enforcing on Fedora. Upgrade from the old rule without reboot and revocation of service access on removal also passed in the Fedora VM. These are maintainer-reported VM and simulated-keyboard results, not physical controller or Chatpad validation.
 
@@ -45,15 +45,24 @@ Native runs cover a manually started daemon and the source-installed service on 
 | Receiver | Xbox One | Series S | Elite | Adaptive | Controller wake |
 | --- | --- | --- | --- | --- | --- |
 | `045e:02fe` slim | Associates on 2.4 GHz ch 6 (2026-11-30) and on 5 GHz ch 165 with the Windows-like init (2026-12-01), from power-on and by pair button; GIP handshake and authentication on ch 165 (2026-12-01); input as an evdev gamepad (2026-12-01); rumble (2026-12-01); together with the Series S: independent input and rumble, reconnect within a run and after a restart (2026-12-01); the same through the daemon, plus receiver-button pairing (2026-12-02) | Associates on ch 6 (2026-11-30) and on 5 GHz ch 165 (2026-12-01), by pair button and from power-on; GIP handshake and authentication on ch 165 (2026-12-01); input as an evdev gamepad incl. Share (2026-12-01); rumble (2026-12-01); together with the Xbox One: independent input and rumble, reconnect within a run and after a restart (2026-12-01); the same through the daemon, plus receiver-button pairing (2026-12-02) | Hardware-unverified | Hardware-unverified | Xbox One and Series S, native S3 on one Arch host at channel 165. Requires stock firmware arming and the receiver’s xHCI wake path on the tested host. |
-| `045e:02e6` | Hardware-unverified | Hardware-unverified | Hardware-unverified | Hardware-unverified | Hardware-unverified |
+| `045e:02e6` | Hardware-unverified | Hardware-unverified | Elite Series 2: [community report](#community-reports) | Hardware-unverified | Elite Series 2, S3, once: [community report](#community-reports) |
 | `045e:02f9` | Hardware-unverified | Hardware-unverified | Hardware-unverified | Hardware-unverified | Hardware-unverified |
 | `045e:091e` | Hardware-unverified | Hardware-unverified | Hardware-unverified | Hardware-unverified | Hardware-unverified |
 
 For each physical run, record pairing time, input mappings, independent rumble, controller reconnect, receiver replug, disconnect cleanup, USB errors and host stability, plus receiver and controller firmware versions when known. A fixture result may be listed beside a physical result, never instead of it.
 
+## Community reports
+
+**`045e:02e6` with an Elite Series 2 (`045e:0b00`, firmware 5.23.5.0), by safetyp1, 2026-12-28 ([community report](https://github.com/ruxone-dev/ruxone-us/issues/2)).** ruxone-us 0.2.0 from source on CachyOS, kernel 7.4.0, one receiver and one controller, channel 165.
+
+- **Worked:** firmware start of a warm receiver taken over from xone, pairing, authentication, the 24 checks of the standard controls, both triggers over their full range, four separate paddle keys, rumble of the body and of each trigger, switching off by command and coming back without pairing, a restart of the service.
+- **Worked once:** Guide woke the PC from deep sleep (S3), and the controller connected again and sent input.
+- **Open:** a replug, because xone was installed and took the receiver, and a cold start. The driver logged a Chatpad although nothing was attached. xone showed one with this controller, too; the cause is not known.
+- **Not tried:** which paddle sends which key, the profile switch, the Guide button as input, rumble in games, headset sound, charging and the accuracy of the battery level.
+
 ## Receiver checks wanted
 
-`045e:02e6`, `02f9` and `091e` are implemented from xone's source (commit `30317da`), which drives all four receivers alike apart from the firmware image. The pinned images parse and fit the loader. No run on these receivers is recorded. In particular, the steps beyond xone were only tested on `02fe`: the warm restart through ROM, numbered MCU commands, the Windows-like beacon templates, channel surveys and moves, and Guide wake.
+`045e:02e6`, `02f9` and `091e` are implemented from xone's source (commit `30317da`), which drives all four receivers alike apart from the firmware image. The pinned images parse and fit the loader. For `02e6` there is one [community report](#community-reports), without a cold start or a replug; no run on the other two is recorded. The steps beyond xone were tested in full only on `02fe`: the warm restart through ROM, numbered MCU commands, the Windows-like beacon templates, channel surveys and moves, and Guide wake.
 
 Have one of these? [Help test it](testing.md): a guided script checks it and writes a report to post as an issue.
 
@@ -67,9 +76,9 @@ A radio address set per USB port in `/etc/ruxone-us/receiver-addresses` replaces
 
 ## Controller checks wanted
 
-Implemented from xone, xpad and xbox_gip sources, with unit tests only. No run is recorded.
+Implemented from xone, xpad and xbox_gip sources, with unit tests only. No run is recorded, except one [community report](#community-reports) for the Elite Series 2.
 
-- **Elite (`02e3`) and Elite Series 2 (`0b00`):** each paddle alone in the default profile, then in a stored profile with a paddle mapped to a button (only that button should show); the value of `ABS_PROFILE` for each profile. Say the firmware version: Series 2 has three report formats (before 5.0, 5.0 to 5.10, from 5.11). The sources disagree for Elite 1 (when paddles count as mapped), Series 2 5.0 to 5.10 (paddle byte) and Series 2 from 5.17 (report type). ruxone-us follows xpad, which xone matches on the bytes. xbox_gip sends Series 2 an extra start-up message for old firmware; ruxone-us does not.
+- **Elite (`02e3`) and Elite Series 2 (`0b00`; one with firmware 5.23 sent four separate paddle keys, not checked which is which):** each paddle alone in the default profile, then in a stored profile with a paddle mapped to a button (only that button should show); the value of `ABS_PROFILE` for each profile. Say the firmware version: Series 2 has three report formats (before 5.0, 5.0 to 5.10, from 5.11). The sources disagree for Elite 1 (when paddles count as mapped), Series 2 5.0 to 5.10 (paddle byte) and Series 2 from 5.17 (report type). ruxone-us follows xpad, which xone matches on the bytes. xbox_gip sends Series 2 an extra start-up message for old firmware; ruxone-us does not.
 - **Adaptive Controller (`0b0a`):** built-in buttons, a switch on a jack, and `ABS_PROFILE` on the profile button.
 - **Licensed pads:** all controls, after a connect with no other action. If authentication fails, input should start about 5 to 15 s after the connect; the log then says "used without it".
 - **Headset sound:** every headset kind, see [Headsets](usage.md#headsets). Left and right, microphone, plugging in and out while playing.

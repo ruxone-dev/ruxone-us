@@ -32,7 +32,7 @@ Programs can run the trigger motors directly with the D-Bus method [`RumbleTrigg
 | Xbox Series X\|S | `0b12` | Share | Tested (one Series S) |
 | Other Xbox One models | `02d1`, `02dd` |  | Hardware-unverified |
 | Elite | `02e3` | four paddles, profile | Hardware-unverified |
-| Elite Series 2 | `0b00` | four paddles, profile | Hardware-unverified |
+| Elite Series 2 | `0b00` | four paddles, profile | Firmware 5.23: controls, rumble and four separate paddle keys ([community report](https://github.com/ruxone-dev/ruxone-us/issues/2)). Which paddle is which, and the profile: hardware-unverified |
 | Adaptive Controller | `0b0a` | profile | Hardware-unverified |
 | Licensed pads that pair with Microsoft's receiver |  | Share, if announced | Hardware-unverified |
 
@@ -79,7 +79,7 @@ That lasts until the next restart. To keep it, put this line in `/etc/udev/rules
 ACTION=="add", SUBSYSTEM=="pci", KERNEL=="0000:02:00.0", ATTR{power/wakeup}="enabled"
 ```
 
-Guide wake was verified with an Xbox One and a Series S controller and a 02fe receiver on one Arch PC in deep sleep (`cat /sys/power/mem_sleep` shows `[deep]`). Other receivers and PCs that sleep with `s2idle` are hardware-unverified. See the [compatibility evidence](hardware-results.md#controller-power-and-status).
+Guide wake was verified with an Xbox One and a Series S controller and a 02fe receiver on one Arch PC in deep sleep (`cat /sys/power/mem_sleep` shows `[deep]`), and once by a tester with an Elite Series 2 and a 02e6 receiver ([community report](https://github.com/ruxone-dev/ruxone-us/issues/2)). Other receivers and PCs that sleep with `s2idle` are hardware-unverified. See the [compatibility evidence](hardware-results.md#controller-power-and-status).
 
 ## Headsets
 

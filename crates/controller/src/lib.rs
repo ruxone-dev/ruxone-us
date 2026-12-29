@@ -11,8 +11,9 @@
 //! follows xone and was confirmed with evdev on both controllers.
 //!
 //! The Elite paddles and the profile switches follow xone, mainline
-//! `xpad.c` (v6.18) and the xbox_gip v7 series; no such controller has been
-//! tested. Offsets here are into the GIP payload (xpad's minus 4).
+//! `xpad.c` (v6.18) and the xbox_gip v7 series. One Elite Series 2
+//! (firmware 5.23) sent four paddle keys, not checked which is which; the rest
+//! has not been tested. Offsets here are into the GIP payload (xpad's minus 4).
 
 #![no_std]
 
