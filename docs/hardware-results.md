@@ -229,6 +229,18 @@ ruxone-us e1e91e8 as Arch package on the same PC (kernel 7.3.9), one `045e:02fe`
 - **The same package installed again while button A was held:** the service ran on and the controller stayed connected. The check that A stays held failed: A was released once and pressed again. The tester had let go of it for a moment, as they said themselves. The log has no times for it, so it does not prove that. A restart of the service afterwards worked: the receiver was ready after about 4 s, the controller connected and A arrived.
 - The desktop app started from the menu and showed the controller.
 
+## Session of 2026-12-29 on a PC
+
+The Arch package of ruxone-us 0.2.2 before its release, on the same PC (kernel 7.3.9), one `045e:02fe`, the Series S and then the Xbox One, with the apps 0.1.1. It took the place of the kernel module ruxone-c. The services now may use only the system calls they need.
+
+- **Switched off by the driver and on again, ten times with each controller:** 20 of 20 connected and authenticated with one press of the Xbox button. Rumble and Guide light worked on each.
+- **Button A held while the driver switched the controller off:** released after 0.1 s with each.
+- **With the Series S:** paired again from the desktop app, the receiver unplugged and plugged in again, and one short sleep, from which the Xbox button woke the PC.
+- **One open point:** in a first try the Series S was not seen for the 60 s in which it should have been switched on, while the Xbox One was still connected. The log has no contact and no error from that minute. The tester was probably busy with something else then. The next press worked, and so did the ten starts after it.
+- No refused system call and no missing permission in the log. `ruxoned` 0.2.2 ran with both kernel modules in the same session, also without one.
+
+Not part of this session: a headset, and the faults that the other changes of 0.2.2 are for, such as lost messages.
+
 ## Channel policy
 
 The daemon measures load at each receiver startup, using non-DFS channels 1, 6, 11, 36, 40, 44, 48, 149, 153, 157, 161, and 165. It keeps its preferred channel (165 by default) if it is at most 10% busy and meets the band rule. Otherwise it chooses the quietest 5 GHz candidate, favoring 149–165 on ties. A quieter 2.4 GHz candidate becomes eligible when every 5 GHz channel exceeds 10%. `--channel N` pins the operating channel for the session. Fixed startup still tunes across the same candidate table during radio initialization.
