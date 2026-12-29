@@ -35,13 +35,29 @@ The system account `ruxone-us` owns the receiver's device node, with mode `0600`
 
 ## Packages
 
-The [packaging drafts](../packaging/README.md) define `ruxone-us` and `ruxone-us-git` for Arch, and `ruxone-us` for Fedora COPR, openSUSE OBS, and Debian/Ubuntu. `ruxoned`, the settings service of the kernel drivers ruxone and ruxone-c, is a package of its own and replaces `ruxone-us`: only one of the two packages can be installed. Settings and controller names stay when you change. The local Arch release package passed input, rumble and reconnect with an Xbox One and a Series S on a PC without a VM. Each [release](https://github.com/ruxone-dev/ruxone-us/releases) has the packages for Arch, Fedora 45, openSUSE Tumbleweed, Debian testing and Ubuntu 26.04 as files to download. They are not signed, and most were tried only in containers and virtual machines. No distribution's repository has them yet, nor the AUR. The Arch package `ruxone-us` needs `xone-dongle-firmware` from the AUR.
+The [packaging drafts](../packaging/README.md) define `ruxone-us` and `ruxone-us-git` for Arch, and `ruxone-us` for Fedora COPR, openSUSE OBS, and Debian/Ubuntu. `ruxoned`, the settings service of the kernel drivers ruxone and ruxone-c, is a package of its own and replaces `ruxone-us`: only one of the two packages can be installed. Settings and controller names stay when you change. The local Arch release package passed input, rumble and reconnect with an Xbox One and a Series S on a PC without a VM. Each [release](https://github.com/ruxone-dev/ruxone-us/releases) has the packages for Arch, Fedora 45, openSUSE Tumbleweed, Debian testing and Ubuntu 26.04 as files to download. They are not signed, and most were tried only in containers and virtual machines. No distribution's own repository has them yet, nor the AUR; for Fedora there is [COPR](#fedora-from-copr). The Arch package `ruxone-us` needs `xone-dongle-firmware` from the AUR.
 
-**On Fedora and openSUSE, the package you download does not bring the receiver's firmware.** Also download `ruxone-firmware` and install both files with one command: it downloads Microsoft's firmware without asking. Or run `sudo ruxone-us-fetch-firmware --accept-terms` afterwards, which accepts the [Microsoft Terms of Use](https://www.microsoft.com/en-us/legal/terms-of-use).
+**On Fedora and openSUSE, a package downloaded from a release does not bring the receiver's firmware.** Also download `ruxone-firmware` and install both files with one command: it downloads Microsoft's firmware without asking. Or run `sudo ruxone-us-fetch-firmware --accept-terms` afterwards, which accepts the [Microsoft Terms of Use](https://www.microsoft.com/en-us/legal/terms-of-use).
+
+### Fedora, from COPR
+
+Fedora 44 and 45 (x86-64) can install `ruxone-us` and the apps from [COPR](https://copr.fedorainfracloud.org/coprs/vectorwpl/ruxone/), Fedora's service for packages that are not part of Fedora itself. Updates then come with the others. COPR signs these packages. If another driver for the receiver is installed, read [Other drivers](#other-drivers) first.
+
+```sh
+sudo dnf copr enable vectorwpl/ruxone
+sudo dnf install ruxone-us ruxone-apps ruxone-controllers
+sudo ruxone-us-fetch-firmware --accept-terms
+```
+
+The last command accepts the [Microsoft Terms of Use](https://www.microsoft.com/en-us/legal/terms-of-use) and downloads the receiver's firmware from Microsoft. Leave it out if a firmware file is installed already. If you have `ruxone-firmware` from a release, first run `sudo dnf remove --no-autoremove ruxone-firmware`. That removes the firmware too, so the last command is needed.
+
+Linux's Wi-Fi driver `mt76x2u` takes the receivers `045e:02fe` and `045e:02e6` first. For `ruxone-us`, do steps 1 and 2 of the [README](../README.md#install) as well: switch it off, restart, plug the receiver in again.
+
+With the kernel drivers ruxone and ruxone-c, install `ruxoned` in place of `ruxone-us` and leave `mt76x2u` on. Those drivers are not in COPR. The packages were installed in clean containers of both Fedora versions, not yet used with a real receiver.
 
 ## ruxoned
 
-The apps need this service with the kernel drivers ruxone and ruxone-c. It is experimental. Do not install it for ruxone-us, which needs nothing else. Get the [build tools](testing.md#build-tools), then:
+The apps need this service with the kernel drivers ruxone and ruxone-c. It is experimental. Do not install it for ruxone-us, which needs nothing else. Fedora has it [in COPR](#fedora-from-copr). To build it, get the [build tools](testing.md#build-tools), then:
 
 ```sh
 git clone https://github.com/ruxone-dev/ruxone-us
@@ -84,7 +100,7 @@ bash scripts/fetch-firmware.sh --accept-terms --output firmware
 
 The desktop app from ruxone-apps can do the same: when the firmware of a connected receiver is missing, it shows Microsoft's terms and, once you accept them and enter an administrator password, a small systemd unit runs this fetcher. [Installing firmware](dbus.md#installing-firmware) describes the steps and their rights.
 
-The package recipes of `ruxone-us` for Arch, Fedora and openSUSE get the firmware without a question, through a second package that downloads it from Microsoft's Windows Update server (`catalog.s.download.windowsupdate.com`): `xone-dongle-firmware` on Arch, which is required, and `ruxone-firmware` on Fedora and openSUSE, which is recommended and can be left out. The recipe for Debian and Ubuntu asks. [Firmware and first start](../packaging/README.md#firmware-and-first-start) has the details. Packages from Fedora COPR will leave that second package out and name the command `sudo ruxone-us-fetch-firmware --accept-terms` instead.
+The package recipes of `ruxone-us` for Arch, Fedora and openSUSE get the firmware without a question, through a second package that downloads it from Microsoft's Windows Update server (`catalog.s.download.windowsupdate.com`): `xone-dongle-firmware` on Arch, which is required, and `ruxone-firmware` on Fedora and openSUSE, which is recommended and can be left out. The recipe for Debian and Ubuntu asks. [Firmware and first start](../packaging/README.md#firmware-and-first-start) has the details. Packages from Fedora COPR leave that second package out and name the command `sudo ruxone-us-fetch-firmware --accept-terms` instead.
 
 The fetcher takes the image of each connected receiver, or all four if none is connected. `--pid 02fe` picks one.
 
