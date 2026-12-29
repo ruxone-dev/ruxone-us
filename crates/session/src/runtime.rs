@@ -4743,6 +4743,37 @@ mod tests {
         assert_eq!(&sent[0].1[4..], &[0, 3, 47]);
     }
 
+    /// A controller that authenticates late gets its ID, and with it its
+    /// settings and its Guide light, only then.
+    #[test]
+    fn a_late_id_brings_the_settings_and_the_light() {
+        use ruxone_controller::{GuideLight, Profile};
+        let mut io = RecIo::default();
+        let log = test_log();
+        let mut session = session_with(&mut io, &log, 1, true);
+        session.encrypted.insert(1);
+        let id = crate::identity::IdentityKey::from_bytes([7; 32]).controller_id(b"late");
+        let profile = Profile {
+            guide: Some(GuideLight {
+                mode: 1,
+                brightness: 5,
+            }),
+            ..Profile::default()
+        };
+        let control = TuningControl::default();
+        control.0.borrow_mut().0.insert(id.to_hex(), profile);
+        session.control.set(Box::new(control));
+        set_identity(&mut session, 1, ControllerId::unstable());
+        serve_control(&mut io, &log, &mut session);
+        assert!(io.gip_sent().is_empty());
+        set_identity(&mut session, 1, id);
+        serve_control(&mut io, &log, &mut session);
+        serve_control(&mut io, &log, &mut session);
+        let sent = io.gip_sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(&sent[0].1[4..], &[0, 1, 5]);
+    }
+
     #[test]
     fn disconnect_before_any_gip_drops_at_the_receiver() {
         let mut io = RecIo::default();

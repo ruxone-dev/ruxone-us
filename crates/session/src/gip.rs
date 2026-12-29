@@ -426,8 +426,12 @@ impl GipClient {
     }
 
     pub fn set_identity(&mut self, id: ControllerId) {
-        // What was switched on was so for the one before.
-        self.chatpads &= self.identity == Some(id);
+        // What was switched on was so for the one before, and its settings are
+        // to be looked up.
+        if self.identity != Some(id) {
+            self.chatpads = false;
+            self.profile = None;
+        }
         self.identity = Some(id);
     }
 
