@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1 (2026-12-29)
+
+After an upgrade from 0.2.0, restart the PC: until then Bluetooth headsets can still lack their media buttons.
+
+### Fixes
+
+- Bluetooth keyboards and mice that use Bluetooth LE work again beside ruxone-us: `/dev/uhid` stays with root (a tester confirmed it with one keyboard) [e7a8581]
+- Bluetooth headsets keep their media buttons beside ruxone-us and ruxoned: `/dev/uinput` stays with root (hardware-unverified) [f08b7ac]
+- `ruxone-usd` and `ruxoned` answer `--version` [8b73f82]
+
+<!-- commits up to f569048466d2b3c89428bb6f19e130ef761b5dfd -->
+
 ## 0.2.0 (2026-12-28)
 
 The first release. It is experimental. "Tested" means with one `045e:02fe` receiver, an Xbox One and a Series S controller, in a virtual machine and on one PC; an entry that names one controller was tried with that one only.

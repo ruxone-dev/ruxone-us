@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Maintainer: ruxone-us maintainers <ruxone.dev@gmail.com>
 pkgname=ruxone-us-git
-pkgver=0.2.0.r0.g0000000
+pkgver=0.2.1.r0.g0000000
 pkgrel=1
 pkgdesc='Userspace driver for the Xbox Wireless Adapter (development version)'
 url=https://github.com/ruxone-dev/ruxone-us
