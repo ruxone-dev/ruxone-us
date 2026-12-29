@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Maintainer: ruxone-us maintainers <ruxone.dev@gmail.com>
 pkgname=ruxoned
-pkgver=0.2.1
+pkgver=0.2.2
 pkgrel=1
 pkgdesc='Settings service for the Xbox Wireless Adapter kernel drivers ruxone and ruxone-c'
 url=https://github.com/ruxone-dev/ruxone-us

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.2 (2026-12-29)
+
+If you come from 0.2.0, restart the PC after the upgrade (see 0.2.1). Tried on one Arch Linux PC with the slim receiver, a Series S and an Xbox One. What is marked hardware-unverified was tried with simulated devices only.
+
+### Fixes
+
+- Keep a controller's input when one message to it could not be sent (hardware-unverified) [fa97237]
+- Connect controllers and headsets that lose part of a message or announce themselves twice (hardware-unverified) [38c25e1]
+- Start a stalled authentication of arcade sticks, wheels and the PDP Jaguar again after 3 seconds (hardware-unverified) [d65d04a]
+- Do not remove a controller that connected again when the receiver reports the end of its old connection (hardware-unverified) [0bd8ea2]
+- Give a headset's place to another one if it is not ready within 30 seconds (hardware-unverified) [7cd5e38]
+- Let go of held buttons when a controller is switched off [cfbfd36]
+- Set the kept Guide light of a controller that authenticates late (hardware-unverified) [4cb7152]
+- Limit the services to the system calls they need [9d768e1]
+- Do not install the Fedora packages next to an xone package from COPR [724fd55]
+
+<!-- commits up to 2ed4553bc377603e690cef9413902f4cb1a18099 -->
+
 ## 0.2.1 (2026-12-29)
 
 After an upgrade from 0.2.0, restart the PC: until then Bluetooth headsets can still lack their media buttons.
