@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1 (2026-12-29)
+
+### Fixes
+
+- Preserve Bluetooth access to UHID (hardware-unverified) [e7a8581]
+- Leave /dev/uinput with root, for the media buttons of Bluetooth headsets (hardware-unverified) [f08b7ac]
+- Ruxone-usd and ruxoned answer --version [8b73f82]
+
+<!-- commits up to f569048466d2b3c89428bb6f19e130ef761b5dfd -->
+
 ## 0.2.0 (2026-12-28)
 
 The first release. It is experimental. "Tested" means with one `045e:02fe` receiver, an Xbox One and a Series S controller, in a virtual machine and on one PC; an entry that names one controller was tried with that one only.
