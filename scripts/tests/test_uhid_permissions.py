@@ -92,6 +92,14 @@ class UhidPermissions(unittest.TestCase):
         subprocess.run(["setfacl", "-x", "u:65533", str(self.node)], check=True)
         self.assertIn("group:65534:rw-", self.acl())
 
+    def test_service_access_recovers_after_static_node_mode_reset(self):
+        self.apply_rule()
+        os.chmod(self.node, 0o600)
+        self.apply_rule()
+        acl = self.acl()
+        self.assertIn("mask::rw-", acl)
+        self.assertIn("group:65534:rw-", acl)
+
     def test_missing_uhid_does_not_fail_package_setup(self):
         self.node.unlink()
         self.apply_rule()
@@ -99,10 +107,10 @@ class UhidPermissions(unittest.TestCase):
 
     def test_removal_revokes_only_the_service_grant(self):
         subprocess.run(["setfacl", "-m", "u:65533:r", str(self.node)], check=True)
-        previous_acl = self.acl()
         for script in ("service-setup.sh", "uninstall.sh"):
             with self.subTest(script=script):
                 self.apply_rule()
+                previous_acl = self.acl()
                 text = (REPO / "scripts" / script).read_text()
                 config = re.search(r"<<'UHID_ACL'\n(.*?)\nUHID_ACL", text, re.S).group(1)
                 result = subprocess.run(
@@ -111,7 +119,9 @@ class UhidPermissions(unittest.TestCase):
                     capture_output=True, text=True, check=False,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(self.acl(), previous_acl | {"group:65534:---"})
+                acl = self.acl()
+                self.assertEqual(acl, (previous_acl - {"group:65534:rw-"}) | {"group:65534:---"})
+                self.assertIn("mask::rw-", acl)
 
     def test_uninstall_removes_the_acl_configuration(self):
         config = self.root / "usr/lib/tmpfiles.d/ruxone-us.conf"

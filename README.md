@@ -80,7 +80,7 @@ If xone or another driver for the receiver is installed, read [Other drivers](do
 
 [Installing](docs/install.md) explains every installed file, the firmware and the package drafts.
 
-The device rules keep `/dev/uhid` owned by root for Bluetooth keyboards and mice, including when BlueZ runs without permission-bypass capabilities. The Ruxone service gets access through its own group ACL, applied by `systemd-tmpfiles`, not world-writable device permissions.
+The device rules keep `/dev/uhid` owned by root for Bluetooth keyboards and mice, including when BlueZ runs without permission-bypass capabilities. The Ruxone service gets access through its own group ACL, applied by `systemd-tmpfiles`, not world-writable device permissions. The rule restores the ACL mask if boot-time device setup resets it.
 
 ## Daily use
 
