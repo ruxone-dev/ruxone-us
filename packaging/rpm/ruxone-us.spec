@@ -186,7 +186,9 @@ done
 %endif
 
 %check
-CARGO_TARGET_DIR=target cargo test --frozen --workspace
+# Fedora's compiler flags are for the installed programs. With them the tests
+# take more than twice as long to build.
+RUSTFLAGS= CARGO_TARGET_DIR=target cargo test --frozen --workspace
 
 # ruxone-firmware.socket is left out of the %%preun macros: when one service
 # replaces the other, the new package is there before the old one goes, and
