@@ -312,6 +312,7 @@ fi
 %dir %{_prefix}/lib/ruxone-us
 %{_prefix}/lib/ruxone-us/service-setup
 %{_prefix}/lib/ruxone-us/uhid-access.conf
+%{_prefix}/lib/ruxone-us/uinput-access.conf
 %dir %{_prefix}/lib/firmware
 %{_unitdir}/ruxone-firmware.socket
 %{_unitdir}/ruxone-firmware@.service
@@ -333,6 +334,7 @@ fi
 %{_bindir}/ruxone-us-firmware-helper
 %dir %{_prefix}/lib/ruxone-us
 %{_prefix}/lib/ruxone-us/service-setup
+%{_prefix}/lib/ruxone-us/uinput-access.conf
 %dir %{_prefix}/lib/firmware
 %{_unitdir}/ruxone-firmware.socket
 %{_unitdir}/ruxone-firmware@.service

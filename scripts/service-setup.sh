@@ -113,7 +113,11 @@ UHID_ACL
   # package manager installs one before it removes the other.
   [ ! -e "$other" ] || return 0
   try systemctl stop ruxone-firmware.socket
+  # Up to 0.2.0 the account owned it, until the first boot after an upgrade.
   give_back /dev/uinput
+  try systemd-tmpfiles --create - <<'ACL'
+a+ /dev/uinput - - - - g:ruxone-us:---
+ACL
 }
 
 case $action in

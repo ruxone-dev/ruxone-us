@@ -83,6 +83,17 @@ class Uninstall(unittest.TestCase):
         self.assertLess(out.index("systemctl stop ruxoned.service"), out.index("rm -rf"))
         self.assertIn("+ groupdel ruxone-us", out)
 
+    def test_takes_the_access_to_uinput_back(self):
+        account = "passwd:ruxone-us group:ruxone-us"
+        _, out, _ = self.run_script("--purge", FAKE_ENTRIES=account)
+        # The first call is for /dev/uhid.
+        self.assertEqual(out.count("systemd-tmpfiles --create"), 2)
+        self.assertLess(out.index("make"), out.rindex("systemd-tmpfiles --create"))
+        self.assertLess(out.rindex("systemd-tmpfiles --create"), out.index("userdel"))
+        self.assertNotIn("systemd-tmpfiles", self.run_script()[1])
+        open(self.ruxoned, "w").close()
+        self.assertEqual(self.run_script(FAKE_ENTRIES=account)[1].count("systemd-tmpfiles --create"), 1)
+
     def test_purge_without_account(self):
         code, out, _ = self.run_script("--purge")
         self.assertEqual(code, 0)
@@ -136,7 +147,8 @@ class Uninstall(unittest.TestCase):
                   "usr/bin/ruxone-us-fetch-firmware", "usr/bin/ruxone-us-firmware-helper",
                   "usr/lib/systemd/system/ruxone-firmware.socket",
                   "usr/lib/systemd/system/ruxone-firmware@.service",
-                  "usr/lib/sysusers.d/ruxone-us.conf"]
+                  "usr/lib/sysusers.d/ruxone-us.conf",
+                  "usr/lib/ruxone-us/uinput-access.conf"]
         repo = os.path.join(os.path.dirname(SCRIPT), "..")
         for service in (True, False):
             with tempfile.TemporaryDirectory() as dest:

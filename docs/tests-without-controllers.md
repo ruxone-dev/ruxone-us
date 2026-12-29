@@ -28,3 +28,13 @@ Unit tests with a fake receiver that refuses single commands, and simulated cont
 ## UHID permissions
 
 The script tests stage `make install` in a temporary directory and run the installed udev rule's `systemd-tmpfiles` command against that directory, with root ownership mapped to the unprivileged test user and a fixture service group. The service group gets read/write access, the owning group and existing ACL entries remain, and removing a session user's ACL does not remove the service grant. Default boot-time tmpfiles discovery runs before a simulated udev mode change to `0660`; applying the explicit ACL configuration afterwards preserves owning-group access instead of freezing it at `---`. Applying the rule twice is harmless; resetting the fixture's mode to `0600` between applications also checks that the next application restores the read/write ACL mask and effective service access. A private file stays inaccessible to the owning group and other users. A missing UHID node does not fail setup. Source upgrades remove the obsolete automatically discovered configuration. Package and source removal revoke the service-group grant without removing other ACL entries or clearing the read/write mask, and `make uninstall` removes the explicit ACL configuration. These tests need the `acl` package for inspection, not at runtime, and do not touch `/dev/uhid` or an active driver.
+
+## Access to /dev/uinput beside Bluetooth and Steam
+
+Virtual machines with Arch (systemd 262, BlueZ 5.88) and Fedora 45 (SELinux enforcing), 2026-12-29, each result after a reboot. The Bluetooth controllers and the headset were simulated (BlueZ `btvirt`), `bluetoothd` was the distribution's.
+
+- **Before,** with the account as the owner of `/dev/uinput`: a headset connected without its media buttons, with the rules of `ruxone-us` and of `ruxoned` (Arch).
+- **Now,** with root as the owner and an entry for the account's group: the media button device appears and the service account creates a gamepad, with `ruxone-us` on Arch and with `ruxoned` on Fedora.
+- **Other programs (Arch, `ruxone-us`):** with Steam's rule the logged-in user has access, with a rule like Sunshine's (`GROUP="input"`, mode `0660`) the members of the group have it. A user without a rule has none. No program of these was started.
+
+**Hardware-unverified:** a real Bluetooth headset. The script tests set the same entries on a plain file and need no rights.

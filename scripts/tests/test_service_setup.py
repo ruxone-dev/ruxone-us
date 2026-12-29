@@ -142,7 +142,12 @@ class ServiceSetup(unittest.TestCase):
         self.assertIn(f"+ systemd-tmpfiles --create -\na+ {self.root}/dev/uhid - - - - g:ruxone-us:---\n", out)
         self.assertLess(out.index("stop ruxone-us.service"), out.index("systemd-tmpfiles"))
         _, out, _ = self.run_script("remove", "ruxoned")
-        self.assertNotIn("systemd-tmpfiles", out)
+        self.assertNotIn("/dev/uhid", out)
+
+    def test_remove_takes_the_access_to_uinput_back(self):
+        for service in ("ruxone-us", "ruxoned"):
+            _, out, _ = self.run_script("remove", service)
+            self.assertTrue(out.endswith(f"+ systemd-tmpfiles --create -\na+ {self.root}/dev/uinput - - - - g:ruxone-us:---\n"), out)
 
     def test_remove_leaves_what_the_other_service_uses(self):
         for service, other in (("ruxone-us", "ruxoned"), ("ruxoned", "ruxone-usd")):
