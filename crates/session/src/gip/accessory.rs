@@ -8,13 +8,15 @@
 //! and Chatpads (`chatpad`) are started; an accessory no class driver handles stays unpowered: only its
 //! packets are acknowledged.
 
+use std::time::{Duration, Instant};
+
 use ruxone_controller::{DeviceClass, DeviceId};
-use ruxone_protocol::{ChunkReceiver, Packet, ReceiveEvent, command as gip_command};
+use ruxone_protocol::{Ack, ChunkReceiver, Packet, ReceiveEvent, command as gip_command};
 
 use super::chatpad::Chatpad;
 use super::{
     GIP_CHUNK_CAPACITY, GipClient, GipOut, announced, device_id, encode_identify, gip_name,
-    gip_option, single_ack,
+    gip_option, just_asked, single_ack,
 };
 
 pub(super) struct Accessory {
@@ -26,6 +28,8 @@ pub(super) struct Accessory {
     /// controller, an announce without that means it stalled.
     chunk_since_announce: bool,
     chunk_progress: u16,
+    /// When the last identify request was made.
+    pub(super) asked: Option<Instant>,
     pub(super) chatpad: Option<Chatpad>,
 }
 
@@ -39,12 +43,18 @@ impl Accessory {
             ),
             chunk_since_announce: false,
             chunk_progress: 0,
+            asked: None,
             chatpad: None,
         })
     }
 
     pub(super) fn device(&self) -> Option<DeviceId> {
         self.device
+    }
+
+    /// [`ChunkReceiver::again`]
+    pub(super) fn repeat_ack(&mut self, clock: Duration) -> Option<Ack> {
+        self.chunks.again(clock)
     }
 
     /// One chunk: a packet to send back, or a completed message.
@@ -167,6 +177,17 @@ impl GipClient {
         outgoing: &mut Vec<GipOut>,
         actions: &mut Vec<String>,
     ) -> Result<(), String> {
+        let device = announced(payload, actions).map(|a| device_id(&a));
+        if self
+            .accessories
+            .get(&client)
+            .is_some_and(|a| a.device == device && just_asked(a.asked))
+        {
+            actions.push(format!(
+                "client {client} announce right after the identify request ignored"
+            ));
+            return Ok(());
+        }
         if let Some(accessory) = self.accessories.get_mut(&client)
             && accessory.class.is_none()
             && accessory.chunks.is_active()
@@ -176,7 +197,6 @@ impl GipClient {
             actions.push(format!("client {client} announce during identify transfer"));
             return Ok(());
         }
-        let device = announced(payload, actions).map(|a| device_id(&a));
         // The same one announced again after it was attached stays attached
         // and is only asked again, as in xone (which ignores the reply).
         // Otherwise it is new, replaced, or its identify reply was lost.
@@ -193,6 +213,9 @@ impl GipClient {
         }
         let sequence = self.next_sequence();
         outgoing.push(encode_identify(client, sequence)?);
+        if let Some(accessory) = self.accessories.get_mut(&client) {
+            accessory.asked = Some(Instant::now());
+        }
         actions.push(format!("client {client} identify requested"));
         Ok(())
     }

@@ -698,7 +698,8 @@ fn log_auth(log: &SharedLog, wcid: u8, actions: &[String]) {
     }
 }
 
-/// Start the authentication of gamepads again that send no keep-alives, or
+/// Repeat acknowledgements that may have been lost ([`GipClient::repeat_acks`]).
+/// Start the authentication of devices again that send no keep-alives, or
 /// give it up ([`GipClient::auth_timeout`]).
 pub fn continue_auth<IO: MtPacket, P: Pad>(
     io: &mut IO,
@@ -722,17 +723,23 @@ where
             continue;
         };
         state.set_link_protected(protected);
-        let done = state
-            .auth_timeout(now, &mut os_rng())
-            .and_then(|(outgoing, mut actions)| {
-                if actions.is_empty() {
-                    return Ok(());
-                }
-                log_auth(log, wcid, &actions);
-                apply_gip_outputs(io, log, session, wcid, address, outgoing, &mut actions)?;
-                rec!(log, "gip   wcid {wcid} timeout: {}", actions.join(", "));
-                Ok(())
+        let steps = state
+            .repeat_acks(now)
+            .and_then(|(mut outgoing, mut actions)| {
+                let (more, done) = state.auth_timeout(now, &mut os_rng())?;
+                outgoing.extend(more);
+                actions.extend(done);
+                Ok((outgoing, actions))
             });
+        let done = steps.and_then(|(outgoing, mut actions)| {
+            if actions.is_empty() {
+                return Ok(());
+            }
+            log_auth(log, wcid, &actions);
+            apply_gip_outputs(io, log, session, wcid, address, outgoing, &mut actions)?;
+            rec!(log, "gip   wcid {wcid} timeout: {}", actions.join(", "));
+            Ok(())
+        });
         if done.is_err() {
             result = done;
         }
