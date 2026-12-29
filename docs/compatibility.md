@@ -38,6 +38,8 @@ Native runs cover a manually started daemon and the source-installed service on 
 
 **Maintainer VM report, 2026-12-29:** [VectorWpl's review of PR #4](https://github.com/ruxone-dev/ruxone-us/pull/4#pullrequestreview-6543477576) reproduced the original failure with a simulated Bluetooth LE keyboard on Arch with BlueZ 5.88. The group ACL restored typing, but reboots of Arch and Fedora virtual machines (systemd 262) exposed an empty ACL mask after boot-time static-node setup reset the mode to `0600`. With an explicit `m::rw` in the ACL rule, typing and the `kernel_keyboard` Chatpad keyboard-creation test as the service account passed after reboots of both VMs, with SELinux enforcing on Fedora. Upgrade from the old rule without reboot and revocation of service access on removal also passed in the Fedora VM. These are maintainer-reported VM and simulated-keyboard results, not physical controller or Chatpad validation.
 
+**Maintainer VM follow-up, 2026-12-29:** [further testing in Arch](https://github.com/ruxone-dev/ruxone-us/pull/4#issuecomment-8183669536) found that automatic `tmpfiles.d` processing created `group::---` before udev applied an `input` group and mode `0660`. The mode changed the ACL mask, not the owning group's entry, so the owning group still could not open UHID. With the configuration moved to `/usr/lib/ruxone-us/uhid-access.conf` and applied after udev setup, the maintainer reported that `bluetoothd`, the Ruxone service and members of `input` could open the device after reboot, while other users could not. The explicit `m::rw` correction is retained.
+
 ## Matrix
 
 | Receiver | Xbox One | Series S | Elite | Adaptive | Controller wake |
