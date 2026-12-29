@@ -2,7 +2,7 @@
 
 - ruxone-us is the userspace (libusb) fork of ruxone. It never becomes a kernel module; kernel work belongs in the separate `ruxone` repository.
 - Treat xone, xow and xpadneo as references, not proof that any hardware behaviour is correct. Record packet observations and hardware results separately from assumptions. Pay special attention to slim receiver channel selection and reconnect.
-- Tested hardware is the `045e:02fe` receiver with Xbox One and Series S controllers; everything else is hardware-unverified. Do not claim hardware support from unit tests or code review alone.
+- Tested hardware is the `045e:02fe` receiver with Xbox One and Series S controllers, and by one community report the `045e:02e6` receiver with an Elite Series 2 (limits in `docs/compatibility.md`); everything else is hardware-unverified. Do not claim hardware support from unit tests or code review alone.
 - Keep transport, radio, GIP protocol and input presentation separate (see `docs/architecture.md`). Use bounded parsing.
 - Do not load, unload, bind, unbind, flash or replace an active driver on the host during automated tests. Hardware actions need a deliberate session.
 - Keep Microsoft firmware, raw captures, MAC addresses and controller serials out of Git. Preserve upstream notices and record the source and licence of any ported code in `NOTICE.md`.

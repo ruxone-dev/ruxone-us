@@ -6,16 +6,17 @@ You have an Xbox receiver or controller that we do not? About ten minutes of tes
 
 | Priority | Hardware | What we want to know |
 | --- | --- | --- |
-| 1 | Original Xbox Wireless Adapter (`045e:02e6`) | Does it start, pair and work? |
+| 1 | Original Xbox Wireless Adapter (`045e:02e6`) | Does it work again after a replug and after a start of the PC with the receiver plugged in? Do other controllers than the Elite Series 2 work? |
 | 1 | Laptop with built-in Xbox Wireless (`045e:02f9`, or `045e:091e` in some Surface models) | Does it start, pair and work? |
-| 2 | Elite or Elite Series 2, Adaptive, other Xbox One and Series X\|S models, licensed pads that pair with Microsoft's receiver | Do the standard controls and rumble work? What do the extra ones do (paddles, profile switch)? |
+| 2 | Elite Series 2 | Which paddle sends which key? Does the profile switch show? |
+| 2 | Elite, Adaptive, other Xbox One and Series X\|S models, licensed pads that pair with Microsoft's receiver | Do the standard controls and rumble work? What do the extra ones do (paddles, profile switch)? |
 | 3 | Three or more controllers at once; a rechargeable battery pack | Does rumble reach only the right one? Is the battery shown correctly? |
 | 3 | A headset: on the jack, on the stereo adapter, the wired chat headset, or a wireless one | Does it show up in the sound settings? Are left, right and microphone right? Do its volume and mute buttons move the sound settings, and the other way round? |
 | 3 | A Rock Band 4 guitar (Mad Catz Stratocaster, PDP Jaguar) or Mad Catz drum kit, if it pairs with Microsoft's receiver | Does every fret, pad and pedal arrive? See [the list](compatibility.md#controller-checks-wanted); the guided test is for gamepads |
 | 3 | An arcade stick or wheel that pairs with Microsoft's receiver (none is known) | Does every control arrive? See [the list](compatibility.md#controller-checks-wanted); the guided test is for gamepads |
 | 3 | A Chatpad | Do its keys type? [Switch it on](usage.md#chatpad) first. See [the list](compatibility.md#controller-checks-wanted) |
 
-**Tested already:** the slim adapter (`045e:02fe`) with one Xbox One (`045e:02ea`) and one Series S (`045e:0b12`) controller. Other Linux distributions are still interesting.
+**Tested already:** the slim adapter (`045e:02fe`) with one Xbox One (`045e:02ea`) and one Series S (`045e:0b12`) controller, and by a tester the original adapter (`045e:02e6`) with one Elite Series 2 ([community report](https://github.com/ruxone-dev/ruxone-us/issues/2)). Other Linux distributions are still interesting.
 
 **Please don't test:** controllers, wheels and arcade sticks on a cable, on Bluetooth or on a USB receiver of their own. They do not use this driver.
 

@@ -11,8 +11,9 @@
 //! follows xone and was confirmed with evdev on both controllers.
 //!
 //! The Elite paddles and the profile switches follow xone, mainline
-//! `xpad.c` (v6.18) and the xbox_gip v7 series; no such controller has been
-//! tested. Offsets here are into the GIP payload (xpad's minus 4).
+//! `xpad.c` (v6.18) and the xbox_gip v7 series. One Elite Series 2
+//! (firmware 5.23) sent four paddle keys, not checked which is which; the rest
+//! has not been tested. Offsets here are into the GIP payload (xpad's minus 4).
 
 #![no_std]
 
@@ -140,7 +141,8 @@ pub enum Paddles {
     Elite2Early5,
     /// Elite Series 2 from firmware 5.11: a raw report, sent once the host
     /// asked for it. xbox_gip needs it up to 5.16 and says it still works on
-    /// 5.21; xone and xpad use it for everything newer.
+    /// 5.21; xone and xpad use it for everything newer. A tester got four
+    /// paddle keys with 5.23 (ruxone-us issue 2).
     Elite2Raw,
 }
 

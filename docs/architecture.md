@@ -1,6 +1,6 @@
 # Architecture
 
-ruxone-us is a userspace (libusb) driver for Microsoft's Xbox Wireless receivers (`045e:02fe`, `02e6`, `02f9`, `091e`; tested on `02fe`; MediaTek MT76x2U-based, Microsoft firmware). Its sister projects [ruxone](https://github.com/ruxone-dev/ruxone) and [ruxone-c](https://github.com/ruxone-dev/ruxone-c) are kernel modules for the same receivers ([comparison](comparison.md)). What was tried on hardware is in [Compatibility](compatibility.md).
+ruxone-us is a userspace (libusb) driver for Microsoft's Xbox Wireless receivers (`045e:02fe`, `02e6`, `02f9`, `091e`; tested on `02fe` and `02e6`; MediaTek MT76x2U-based, Microsoft firmware). Its sister projects [ruxone](https://github.com/ruxone-dev/ruxone) and [ruxone-c](https://github.com/ruxone-dev/ruxone-c) are kernel modules for the same receivers ([comparison](comparison.md)). What was tried on hardware is in [Compatibility](compatibility.md).
 
 ## Layers
 
