@@ -1,6 +1,6 @@
 # D-Bus interface `org.ruxone.Manager1`
 
-The one control interface for status and settings apps (`ruxonectl`, TUI, GUI, `ruxone-notify`). Version 1.17. The userspace driver `ruxone-usd` and the experimental kernel service `ruxoned` implement this interface. Apps speak only this interface.
+The one control interface for status and settings apps (`ruxonectl`, TUI, GUI, `ruxone-notify`). Version 1.18. The userspace driver `ruxone-usd` and the experimental kernel service `ruxoned` implement this interface. Apps speak only this interface.
 
 Machine-readable form: [`dbus/org.ruxone.Manager1.xml`](dbus/org.ruxone.Manager1.xml). The `ruxone-ipc` crate implements it (`crates/ipc`), and a unit test checks that the XML matches the served introspection.
 
@@ -31,7 +31,7 @@ Machine-readable form: [`dbus/org.ruxone.Manager1.xml`](dbus/org.ruxone.Manager1
 
 | Property | Type | Meaning |
 | --- | --- | --- |
-| `Version` | `u` | Minor version, `17` for this document. |
+| `Version` | `u` | Minor version, `18` for this document. |
 | `Backend` | `s` | `ruxone-us` (userspace daemon) or the active kernel class `ruxone` or `ruxone_c` (through `ruxoned`). |
 | `BackendVersion` | `s` | Version of the serving program, e.g. `0.1.0`. |
 | `SupportedProducts` | `aq` | USB product IDs (vendor `045e`) of the receivers this driver drives. From the driver, never hard-coded in apps. `ruxone-us`: `[0x02fe, 0x02e6, 0x02f9, 0x091e]`. |
@@ -185,6 +185,7 @@ Every key applies to a gamepad (`ruxone-usd`: not to an arcade stick, wheel or i
 | `left-inner`, `right-inner` | `y` | 0 | Inner deadzone of the stick, 0 to 50 % of full deflection: closer to the centre reads as centred. Radial, so the direction is kept. |
 | `left-outer`, `right-outer` | `y` | 100 | Outer edge, 50 to 100 %: from here on reads as full deflection. |
 | `left-curve`, `right-curve` | `s` | `linear` | Response curve after the deadzones: `linear`, `smooth` (finer near the centre, distance squared) or `aggressive` (quicker near the centre, square root). |
+| `left-curve-strength`, `right-curve-strength` | `y` | 100 | Since minor version 18. How much of the curve applies, 0 to 100 %: 100 is the full curve, 0 a straight line, and values between lie in proportion between the two, up to full deflection. No effect with `linear`. A service that does not list the key in `Tuning` always uses the full curve. |
 | `left-invert-y`, `right-invert-y` | `b` | false | Invert the stick's Y axis. |
 | `left-trigger-start`, `right-trigger-start` | `y` | 0 | Trigger travel ignored at the start, 0 to 50 %. |
 | `left-trigger-end`, `right-trigger-end` | `y` | 100 | Travel that already reads as fully pressed, 50 to 100 %. |
@@ -220,6 +221,8 @@ Names, tuning with profiles and the Guide light, `TriggerRumble` and `Chatpad` a
 - `ControllerWake` and `IdlePowerOff` are one value each for the whole service. They are read when it starts, and the last change counts.
 
 A service older than that must not run beside another one on the same directory: it writes its files from memory. `ruxone-usd` and `ruxoned` never run at the same time.
+
+A service ignores all settings of a controller that has a key it does not know, and drops them with its next change. So after going back to a service older than minor version 18, the tuning, profiles and Guide light of a controller with a curve strength other than 100 % are gone. Set it to 100 % in every profile first to keep them.
 
 ## `org.ruxone.Manager1.Headset`
 

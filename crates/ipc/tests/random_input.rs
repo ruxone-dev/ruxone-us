@@ -13,7 +13,7 @@ use ruxone_ipc::wake::WakeSetting;
 
 const ID: &str = "0123456789abcdef0123456789abcdef";
 /// The pieces settings files are made of.
-const PIECES: [&str; 30] = [
+const PIECES: [&str; 31] = [
     "active=1",
     "active=0",
     "active=99",
@@ -28,6 +28,7 @@ const PIECES: [&str; 30] = [
     "right-trigger-start=100",
     "right-trigger-end=0",
     "left-curve=",
+    "right-curve-strength=101",
     "left-invert-y=on",
     "map-a=b",
     "map-a=off",

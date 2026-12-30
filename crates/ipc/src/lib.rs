@@ -49,7 +49,7 @@ pub const ERROR_PREFIX: &str = "org.ruxone.Manager1.Error";
 
 /// Major version (in the names) and minor version (`Version` property).
 pub const VERSION_MAJOR: u32 = 1;
-pub const VERSION_MINOR: u32 = 17;
+pub const VERSION_MINOR: u32 = 18;
 
 /// Default and longest pairing window (`StartPairing(0)` = default).
 pub const PAIRING_DEFAULT_SECONDS: u32 = 60;

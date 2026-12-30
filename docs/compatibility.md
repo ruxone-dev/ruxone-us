@@ -132,7 +132,7 @@ The experimental service for the kernel modules ruxone and ruxone-c. The runs we
 - Tuning when `/dev/uinput` appears after the start, and a receiver whose settings stay closed to the service.
 - SELinux enforcing, with `ruxone_c` and a simulated receiver, see [packaging](../packaging/README.md#ruxoned).
 
-**Hardware-unverified through the service:** pairing a new controller, headsets, charging. Steam was tried with [ruxone-us](hardware-results.md#session-of-2026-12-28-on-a-pc-with-steam) only.
+**Hardware-unverified through the service:** pairing a new controller, headsets, charging, a curve strength other than 100 % (also with ruxone-us). Steam was tried with [ruxone-us](hardware-results.md#session-of-2026-12-28-on-a-pc-with-steam) only.
 
 ## One driver at a time
 
