@@ -29,9 +29,8 @@ Tests of ruxone-us with recorded data, simulated controllers or a simulated rece
 - **With a deadzone, a button map and half the rumble strength** games see one gamepad, the copy, with all three. The driver's `event` and `js` nodes are closed. The same after five replugs and after a restart of the computer. A gamepad that another program held for itself was left alone, and taken once it was free.
 - **After a stop, a kill without a restart and a failed start** the driver's own gamepad was there. After the kill with a restart by systemd the copy came back.
 - **After the settings were reset** the driver's own gamepad came back.
-
 - **Another controller in the port of a tuned one,** put there while the service was halted, was public and had none of its settings.
-- **After the package was removed** with the controller plugged in, its gamepad was public, its nodes were root's again and the account's access to `/dev/uinput` was gone.
+- **After the package was removed** by hand with the controller plugged in, its gamepad was public, its nodes were root's again and the account's access to `/dev/uinput` was gone.
 
 The packages for Arch, Fedora 45 and Debian testing, in containers: `ruxone-pads` installs beside `ruxone-us` and beside `ruxoned` of the same version, and, on Arch and Debian, beside a stand-in with the name of xone's package. pacman, dnf and dpkg refuse it beside `ruxone-us` 0.2.2.
 

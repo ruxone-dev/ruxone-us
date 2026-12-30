@@ -175,6 +175,9 @@ struct FfState {
     stopped: Option<String>,
 }
 
+/// How many 16-bit fields one element of `ff_effect`'s union holds.
+const WORDS: usize = size_of::<libc::c_ulong>() / 2;
+
 /// A kernel `ff_effect` as the rumble module plays it: `FF_RUMBLE`, or
 /// `FF_PERIODIC` with a waveform the gamepad offers.
 fn read_effect(effect: &libc::ff_effect) -> Option<Effect> {
@@ -182,8 +185,8 @@ fn read_effect(effect: &libc::ff_effect) -> Option<Effect> {
     // is two u16; `ff_periodic_effect` is waveform, period, magnitude (s16),
     // offset (s16), phase, then the four u16 of `ff_envelope`.
     let word = |n: usize| {
-        let bytes = effect.u[n / 4].to_ne_bytes();
-        u16::from_ne_bytes([bytes[n % 4 * 2], bytes[n % 4 * 2 + 1]])
+        let bytes = effect.u[n / WORDS].to_ne_bytes();
+        u16::from_ne_bytes([bytes[n % WORDS * 2], bytes[n % WORDS * 2 + 1]])
     };
     let length_ms = effect.replay.length;
     let delay_ms = effect.replay.delay;

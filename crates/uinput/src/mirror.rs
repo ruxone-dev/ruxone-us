@@ -30,9 +30,9 @@ use ruxone_controller::{
 use crate::layout::Registration;
 use crate::{
     EV_UINPUT, EVIOCGID, EVIOCRMFF, EVIOCSFF, READ, UI_BEGIN_FF_ERASE, UI_BEGIN_FF_UPLOAD,
-    UI_END_FF_ERASE, UI_END_FF_UPLOAD, UI_FF_ERASE, UI_FF_UPLOAD, Uinput, WRITE, device_name,
-    event_bytes, eviocgabs, eviocgbit, input_event, ioc, ioctl_int, ioctl_ptr, read_event,
-    wake_pipe,
+    UI_END_FF_ERASE, UI_END_FF_UPLOAD, UI_FF_ERASE, UI_FF_UPLOAD, Uinput, WORDS, WRITE,
+    device_name, event_bytes, eviocgabs, eviocgbit, input_event, ioc, ioctl_int, ioctl_ptr,
+    read_event, wake_pipe,
 };
 
 const SYN_DROPPED: u16 = 3;
@@ -185,9 +185,6 @@ impl Source {
         Ok(effect.id)
     }
 }
-
-/// 16-bit fields in one element of `ff_effect::u`, a `long`.
-const WORDS: usize = size_of::<libc::c_ulong>() / 2;
 
 /// The `n`th 16-bit field of an effect's type-specific part, which holds
 /// native-endian values at fixed offsets.
