@@ -51,6 +51,7 @@ It is tested with two receiver models and three controllers, one of each by a te
 | Headset on the controller's 3.5 mm jack | Tested |
 | Other headsets, Rock Band 4 guitars and drums | Hardware-unverified |
 | Chatpad | Hardware-unverified, [off by default](docs/usage.md#chatpad) because somebody nearby could imitate one and type; switched on for one controller at a time |
+| Xbox One and Series X\|S controllers on a cable | With the kernel's own driver. The experimental service [`ruxone-pads`](docs/install.md#ruxone-pads) adds names, tuning and profiles; hardware-unverified |
 | Arcade sticks and wheels that pair with the receiver (none is known) | Hardware-unverified |
 
 Not every function was tried on the tested hardware. [Compatibility](docs/compatibility.md) has each result.
@@ -122,7 +123,7 @@ From the same checkout, as your normal user:
 ./scripts/uninstall.sh
 ```
 
-This keeps your controller names and settings and the firmware. `--purge` also removes the settings and the service account (not while `ruxoned` is installed, which uses them too), `--firmware` the firmware, and `--dry-run` only shows what would happen. Delete `/etc/modprobe.d/ruxone-us.conf` yourself. [Uninstall](docs/install.md#uninstall) lists the details.
+This keeps your controller names and settings and the firmware. `--purge` also removes the settings and the service account (not while `ruxoned` or `ruxone-pads` is installed, which use them too), `--firmware` the firmware, and `--dry-run` only shows what would happen. Delete `/etc/modprobe.d/ruxone-us.conf` yourself. [Uninstall](docs/install.md#uninstall) lists the details.
 
 ## More
 

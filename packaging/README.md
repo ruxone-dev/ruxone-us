@@ -1,6 +1,6 @@
 # Distribution packaging
 
-The recipes build two packages. `ruxone-us` is the userspace driver, described first. `ruxoned` is the settings service of the kernel drivers ruxone and ruxone-c, [below](#ruxoned). The RPM recipe builds a third one, [`ruxone-firmware`](#ruxone-firmware).
+The recipes build three packages. `ruxone-us` is the userspace driver, described first. `ruxoned` is the settings service of the kernel drivers ruxone and ruxone-c, [below](#ruxoned). [`ruxone-pads`](#ruxone-pads) is the service for controllers on a cable and can stand beside either. The RPM recipe builds a fourth one, [`ruxone-firmware`](#ruxone-firmware).
 
 Each `ruxone-us` package stages the same daemon, headset sound program, firmware fetcher and installer, udev rules, systemd units and account, and D-Bus and polkit policies through `make install`.
 
@@ -8,7 +8,7 @@ Each `ruxone-us` package stages the same daemon, headset sound program, firmware
 
 Each package has the licence texts of the Rust libraries in its programs, in `LICENSES-rust.txt`. `scripts/crate-licenses.py` collects them from the library sources while the package is built. It stops the build if a library brings no text; then add its text as `scripts/crate-licenses/NAME.txt`.
 
-The packages provide the shared name `ruxone-manager1`, which stands for a service that offers `org.ruxone.Manager1`. The packages of ruxone-apps ask for that name instead of one driver. A package manager may then pick `ruxoned` where `ruxone-us` cannot be installed, on a PC that has no kernel driver for it. So both have the same conflicts, and `ruxone-us` requires little that `ruxoned` does not: debconf for the question about the firmware on Debian, and the kernel modules `uinput` and `uhid` on openSUSE. The PipeWire library for headset sound is only recommended. The Arch package requires it, because pacman asks which of the two to install.
+The packages provide the shared name `ruxone-manager1`, which stands for a service that offers `org.ruxone.Manager1`. The packages of ruxone-apps ask for that name instead of one driver. A package manager may then pick `ruxoned` where `ruxone-us` cannot be installed, on a PC that has no kernel driver for it. So both have the same conflicts, and `ruxone-us` requires little that `ruxoned` does not: debconf for the question about the firmware on Debian, and the kernel modules `uinput` and `uhid` on openSUSE. All three, `ruxone-pads` too, provide `ruxone-service`, which stands for any of our services. The PipeWire library for headset sound is only recommended. The Arch package requires it, because pacman asks which of the two to install.
 
 ## Making a release
 
@@ -116,3 +116,11 @@ The kernel drivers work without it. With it the status and settings apps work to
 - **Settings** in `/var/lib/ruxone-us` stay when a package is removed or replaced by the other one.
 - **Firmware:** on Fedora and openSUSE it recommends [`ruxone-firmware`](#ruxone-firmware), as `ruxone-us` does. Elsewhere the packages of the kernel drivers bring the firmware or ask for it, not this one.
 - **SELinux:** in a Fedora 45 VM the packages were installed, upgraded, exchanged and removed with SELinux enforcing, with ruxone-c and a simulated receiver, and everything worked. The audit log then shows `nnp_transition` denials for `udevadm`. They are harmless: it runs without changing its domain.
+
+## ruxone-pads
+
+Names, tuning, profiles and button maps for controllers that the kernel's driver xpad runs. On Debian, Fedora and openSUSE the `ruxone-us` recipe builds it, Arch has `arch/ruxone-pads`.
+
+- **Files:** `make install-pads`. No file is in another package of ours: it brings the same account and access to `/dev/uinput` under names of its own, so that nothing changes in the packages that people have.
+- **Relations:** no conflict with `ruxone-us`, `ruxoned` or xone. But it refuses a `ruxone-us` or `ruxoned` that is older than itself, because releases up to 0.2.2 write the shared settings files from memory, and older ones take the access to `/dev/uinput` away when they are removed. It provides `ruxone-service` and not `ruxone-manager1`: it does nothing for a receiver, so it must not satisfy a package that needs a driver for one.
+- **Installing** runs `service-setup install ruxone-pads`, which works with controllers that are plugged in already. **Upgrading** leaves the running service alone; `sudo systemctl try-restart ruxone-pads.service` changes to the new version. **Removing** stops it, and the drivers' own gamepads are public again. Settings stay.

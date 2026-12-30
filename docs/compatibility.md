@@ -2,7 +2,7 @@
 
 Status is **unverified** until a named physical receiver and controller pass a recorded run. Unit-test fixtures and behaviour seen in xone are separate evidence and never imply support. Raw captures and logs are kept privately; this page holds redacted results only.
 
-This page is about the userspace driver `ruxone-usd`. The two exceptions are at the end: [the kernel service `ruxoned`](#kernel-service-ruxoned) and [one driver at a time](#one-driver-at-a-time).
+This page is about the userspace driver `ruxone-usd`. [`ruxone-pads`](dbus.md#ruxone-pads), for controllers on a cable, was not tried on hardware yet. The two exceptions are at the end: [the kernel service `ruxoned`](#kernel-service-ruxoned) and [one driver at a time](#one-driver-at-a-time).
 
 **Where the runs took place:** unless a run says "native", in a Fedora virtual machine (QEMU) with one `045e:02fe` receiver passed through and the host's `mt76x2u` blacklisted. The driver was the developer tool `ruxone-dev` or, from 2026-12-02, the daemon `ruxone-usd`, which has the same runtime code.
 
