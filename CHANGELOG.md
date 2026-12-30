@@ -2,12 +2,12 @@
 
 ## 0.3.0 (2026-12-30)
 
-Restart the PC or the service after the upgrade: until then the old version runs. Before you go back to an older version, set the curve strength to 100 % in every profile of each controller, or the older version drops the tuning, profiles and Guide light of that controller. What is marked hardware-unverified was tried with simulated devices only.
+Restart the PC or the service after the upgrade: until then the old version runs. Before you go back to an older version, set the curve strength to 100 % in every profile of each controller, or the older version drops the tuning, profiles and Guide light of that controller. Tried on one Arch Linux PC with the slim receiver, a Series S and an Xbox One. What is marked hardware-unverified was tried with simulated devices only.
 
 ### Features
 
 - Let services share the settings files, and say per controller how it is connected (hardware-unverified) [574f393]
-- Strength of a stick's response curve (hardware-unverified) [808b578]
+- Strength of a stick's response curve [808b578]
 
 ### Fixes
 

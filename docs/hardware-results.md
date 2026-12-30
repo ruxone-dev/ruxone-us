@@ -241,6 +241,16 @@ The Arch package of ruxone-us 0.2.2 before its release, on the same PC (kernel 7
 
 Not part of this session: a headset, and the faults that the other changes of 0.2.2 are for, such as lost messages.
 
+## Session of 2026-12-30 on a PC
+
+The Arch package of ruxone-us 0.3.0 before its release, on the same PC (kernel 7.3.9), one `045e:02fe`, the Series S and the Xbox One, with the apps 0.2.0. It took the place of the kernel module ruxone. No check failed.
+
+- **Stored settings, with both controllers connected:** the Series S got another name, profile, deadzone and a dim Guide light, and the Xbox One kept its own. Both had theirs again after they were off and on, after a restart of the service, and after a sleep from which the Xbox button of the Series S woke the PC. A reset showed the normal light at once, and `Identify` gave back the light from before.
+- **Strength of a curve, left stick of the Series S held still at 0.56 to 0.57:** smooth gave 0.32 at 100 %, 0.44 at 50 % and 0.57 at 0 %; aggressive gave 0.75 at 100 % and 0.66 at 50 %. Each is within 0.01 of the calculated value. At the edge each gave 1.0. Curve and strength were still there after the controller was off and on.
+- `ruxoned` 0.3.0 with the kernel module ruxone passed the same test of the stored settings on that day ([results](https://github.com/ruxone-dev/ruxone/blob/main/docs/compatibility.md)).
+
+Not part of this session: two services that use the settings files at the same time, the strength of a curve through `ruxoned`, and a headset.
+
 ## Channel policy
 
 The daemon measures load at each receiver startup, using non-DFS channels 1, 6, 11, 36, 40, 44, 48, 149, 153, 157, 161, and 165. It keeps its preferred channel (165 by default) if it is at most 10% busy and meets the band rule. Otherwise it chooses the quietest 5 GHz candidate, favoring 149–165 on ties. A quieter 2.4 GHz candidate becomes eligible when every 5 GHz channel exceeds 10%. `--channel N` pins the operating channel for the session. Fixed startup still tunes across the same candidate table during radio initialization.
