@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 (2026-12-30)
+
+What is marked hardware-unverified was tried with simulated devices only.
+
+### Features
+
+- Let services share the settings files, and say per controller how it is connected (hardware-unverified) [574f393]
+- Strength of a stick's response curve (hardware-unverified) [808b578]
+
+### Fixes
+
+- Keep needrestart from restarting the service on an upgrade [4c5b3a7]
+
+<!-- commits up to 4e554dbc96a31583e7264bbafb7fd2b9e5d66fa7 -->
+
 ## 0.2.2 (2026-12-29)
 
 If you come from 0.2.0, restart the PC after the upgrade (see 0.2.1). Tried on one Arch Linux PC with the slim receiver, a Series S and an Xbox One. What is marked hardware-unverified was tried with simulated devices only.

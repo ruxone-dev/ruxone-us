@@ -1048,7 +1048,7 @@ dependencies = [
 
 [[package]]
 name = "ruxone-us-audio"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "pipewire",
  "ruxone-ipc",
@@ -1058,7 +1058,7 @@ dependencies = [
 
 [[package]]
 name = "ruxone-usd"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "async-io",
  "futures-lite",
@@ -1076,7 +1076,7 @@ dependencies = [
 
 [[package]]
 name = "ruxoned"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "libc",
  "ruxone-controller",
