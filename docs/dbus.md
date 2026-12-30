@@ -1,6 +1,6 @@
 # D-Bus interface `org.ruxone.Manager1`
 
-The one control interface for status and settings apps (`ruxonectl`, TUI, GUI, `ruxone-notify`). Version 1.16. The userspace driver `ruxone-usd` and the experimental kernel service `ruxoned` implement this interface. Apps speak only this interface.
+The one control interface for status and settings apps (`ruxonectl`, TUI, GUI, `ruxone-notify`). Version 1.17. The userspace driver `ruxone-usd` and the experimental kernel service `ruxoned` implement this interface. Apps speak only this interface.
 
 Machine-readable form: [`dbus/org.ruxone.Manager1.xml`](dbus/org.ruxone.Manager1.xml). The `ruxone-ipc` crate implements it (`crates/ipc`), and a unit test checks that the XML matches the served introspection.
 
@@ -31,7 +31,7 @@ Machine-readable form: [`dbus/org.ruxone.Manager1.xml`](dbus/org.ruxone.Manager1
 
 | Property | Type | Meaning |
 | --- | --- | --- |
-| `Version` | `u` | Minor version, `16` for this document. |
+| `Version` | `u` | Minor version, `17` for this document. |
 | `Backend` | `s` | `ruxone-us` (userspace daemon) or the active kernel class `ruxone` or `ruxone_c` (through `ruxoned`). |
 | `BackendVersion` | `s` | Version of the serving program, e.g. `0.1.0`. |
 | `SupportedProducts` | `aq` | USB product IDs (vendor `045e`) of the receivers this driver drives. From the driver, never hard-coded in apps. `ruxone-us`: `[0x02fe, 0x02e6, 0x02f9, 0x091e]`. |
@@ -74,6 +74,7 @@ Drivers differ in what they support, and a kernel driver may be at an early stag
 - A listed feature can still fail for one controller or at one moment, for example `Rename` without a stable `Id`. The errors of each method stay as described below.
 - What is missing is also reported in the older way: methods return `NotSupported`, switches read `unsupported`, `Tuning`, `Profiles` and `ButtonMap` are empty (or the defaults when only a stable `Id` is missing) and battery values are `unknown`.
 - A service older than minor version 10 has no `Features`. An app then treats every feature as offered and relies on the older way; methods newer than the service fail with `UnknownMethod`. An empty list is different: that service offers nothing.
+- Since minor version 17 each controller also has a list of its own, `Features` of [`org.ruxone.Manager1.Controller`](#orgruxonemanager1controller).
 - Later versions may add words. Clients ignore those they do not know.
 - Both services list `firmware-install` when they start on the system bus and find the socket of the [firmware installer](#installing-firmware), whatever the driver.
 - `ruxone-usd` lists all others, without `wake` or `idle-power-off` when that was set on its command line. `ruxoned` lists what the module reports and this version can serve, plus its own: `names` with `serial`, and `preview` when it offers [tuned gamepads](#tuned-gamepads). With both, it lists `tuning`, `profiles` and `button-map`.
@@ -123,6 +124,9 @@ Without a bus connection (`--bus none`, or none could be made), `ruxone-usd` kee
 | Property | Type | Meaning |
 | --- | --- | --- |
 | `Receiver` | `o` | Its receiver. |
+| `Connection` | `s` | Since minor version 17. How it is connected: `receiver`, `cable` or `bluetooth`. Always `receiver` for `ruxone-usd` and `ruxoned`, which is also what to assume without the property. |
+| `Driver` | `s` | Since minor version 17. The driver that runs it: `ruxone-us`, `ruxone` or `ruxone_c`, the same as `Backend`. Reserved for a later service: `xpad`, `xone` and `xpadneo`. |
+| `Features` | `as` | Since minor version 17. What this controller offers, in the words of [Features](#features). `ruxone-usd` and `ruxoned` list the same for every controller: the service's list without `pairing`, `wake`, `idle-power-off` and `firmware-install`, which do not belong to a controller. Without the property, use the service's list. |
 | `State` | `s` | `connecting` (associated, identify and power-on in progress), `authenticating`, `connected` (authenticated, or in use without, see `Authenticated`; the input device exists unless `/dev/uinput` is unavailable; that of an arcade stick or wheel follows once it has answered), `failed` (authentication given up; the controller has to reconnect). Apps show unknown values as "unknown". |
 | `Authenticated` | `b` | Since minor version 14. The controller passed authentication and has a link key; its link is encrypted from its next message on. `false` before `connected`. Also `false` on a `connected` gamepad or wireless headset whose authentication failed three times, and on an instrument that needs none: they are used all the same, but somebody nearby could send input in their name or listen in on the headset, their `Id` is not stable, and a Chatpad or headset on them does not work. It says nothing about who the controller is: see [Security](architecture.md#who-could-attack-what). It can still become `true`. Without the property, take a `connected` controller as authenticated. |
 | `VendorId`, `ProductId` | `q`, `q` | From the controller's announce; `0` until it was seen. |
@@ -206,6 +210,16 @@ The button map works on the keys the input device sends (`ruxone-usd`: gamepads 
 | `up`, `down`, `left`, `right` | D-pad | the hat axes `ABS_HAT0Y`, `ABS_HAT0X` |
 
 The D-pad directions are remapped like buttons and still come out as the hat; a button mapped to `up` moves the hat. Sticks and triggers are not remapped. When a profile switch moves a held key, its release comes before the new press in the same report. The input device keeps the keys it had before remapping existed, so games that recognise the controller see no change in its layout. A button mapped to a key its controller does not have (`share` on an Xbox One, a paddle on a controller without paddles) sends its own key. An Elite Series 2 that uses one of its own stored profiles maps its paddles itself and does not report them (see the input notes); the driver's map then sees the buttons the controller sends.
+
+### Where settings are kept
+
+Names, tuning with profiles and the Guide light, `TriggerRumble` and `Chatpad` are in one file each in the service's state directory, by stable `Id`. Since minor version 17 several services can share that directory without losing each other's changes:
+
+- To change a setting, a service takes an exclusive `flock` on `settings.lock` in the same directory, reads the file again, changes the one entry and replaces the file. `settings.lock` stays empty and is never replaced or removed. If another process keeps the lock for 3 s, the method fails with `Failed` and nothing changes. A service makes one change after the other, so each change that waits behind that one can take 3 s more, and it is still made if its caller gave up. Other calls are answered meanwhile. A change that no longer fits what the file has, such as a profile that is gone there, also fails with `Failed`.
+- When a controller connects, the service reads the files again. Settings that another service changed apply from then on, and those of controllers that are connected already are signalled. Changes made while no controller connects are not seen before that, and a kept Guide light is set at the next connection. So if one controller is with two services at once, one of them can show older settings; a method changes what the file has, also the profile that is active there.
+- `ControllerWake` and `IdlePowerOff` are one value each for the whole service. They are read when it starts, and the last change counts.
+
+A service older than that must not run beside another one on the same directory: it writes its files from memory. `ruxone-usd` and `ruxoned` never run at the same time.
 
 ## `org.ruxone.Manager1.Headset`
 

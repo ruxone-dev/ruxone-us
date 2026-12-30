@@ -37,11 +37,12 @@ use crate::sound::{OpenSockets, socket_pair};
 use crate::trigger_rumble::TriggerRumble;
 use crate::tuning::{self as settings, Settings, TuningStore};
 use crate::wake::{SetError, WakeSetting};
+use crate::worker::Worker;
 use crate::{
     BUS_NAME, Command, ControllerInfo, ControllerState, HeadsetInfo, MANAGER_PATH, ReceiverInfo,
-    ReceiverState, Snapshot, VERSION_MINOR, action, controller_path, features, firmware,
-    firmware_text, headset_path, model_name, pairing_seconds, receiver_path, validate_name,
-    version_text,
+    ReceiverState, Snapshot, VERSION_MINOR, action, connection, controller_path, features,
+    firmware, firmware_text, headset_path, model_name, pairing_seconds, receiver_path,
+    validate_name, version_text,
 };
 use ruxone_controller::{ButtonMap, GuideLight, Profile, RawSticks, remap};
 
@@ -278,8 +279,23 @@ impl Slot {
     }
 }
 
+/// A Guide light set with `SetGuideLed`.
+#[derive(Clone, Copy)]
+struct SetLight {
+    light: GuideLight,
+    /// It is to be kept and is not stored, or not yet, so it is newer than
+    /// the kept one.
+    unsaved: bool,
+    /// Which call set it.
+    call: u64,
+}
+
 /// State the interface objects read, shared with the bus thread.
 struct Shared {
+    /// `Controller.Driver`: ours have the name of the backend.
+    driver: String,
+    /// `Controller.Features`, the same for every controller of ours.
+    controller_features: Vec<String>,
     /// Exported receivers by index; `Manager1.Receivers` lists them.
     receivers: BTreeMap<u32, Slot>,
     names: NameStore,
@@ -290,16 +306,16 @@ struct Shared {
     kernel: Option<KernelFeatures>,
     previews: Previews,
     sockets: OpenSockets,
-    /// Guide lights set for this connection, by controller key. `true`: it
-    /// could not be stored, so it is newer than the kept one.
-    lights: HashMap<u64, (GuideLight, bool)>,
+    /// Guide lights set for this connection, by controller key.
+    lights: HashMap<u64, SetLight>,
+    light_calls: u64,
     /// Controllers that blink for `Identify`, by key, with the number of the
     /// call that ends it: the last one.
     identifying: HashMap<u64, u64>,
     identify_calls: u64,
     authorization: Authorization,
-    /// Serialises renames, so the file write happens outside `Shared`.
-    renames: Arc<Mutex<()>>,
+    /// Stores settings, which can wait for a file or another service.
+    worker: Worker,
 }
 
 type SharedRef = Arc<Mutex<Shared>>;
@@ -333,14 +349,32 @@ impl Shared {
     /// `Identify`: kept, else set for this connection, else its own.
     fn light(&self, index: u32, key: u64) -> GuideLight {
         let set = self.lights.get(&key).copied();
-        if let Some((light, true)) = set {
+        if let Some(SetLight {
+            light,
+            unsaved: true,
+            ..
+        }) = set
+        {
             return light;
         }
         stable_id(self, index, key)
             .ok()
             .and_then(|id| self.light_store()?.get(&id).guide)
-            .or(set.map(|(light, _)| light))
+            .or(set.map(|set| set.light))
             .unwrap_or(START_LIGHT)
+    }
+
+    /// The connected controllers with a stable ID in `ids`.
+    fn with_ids(&self, ids: &HashSet<String>) -> Vec<u64> {
+        self.receivers
+            .values()
+            .flat_map(|slot| &slot.snapshot.controllers)
+            .filter(|c| {
+                c.id.as_ref()
+                    .is_some_and(|id| id.stable && ids.contains(&id.hex))
+            })
+            .map(|c| c.key)
+            .collect()
     }
 
     fn ready(&self, index: u32) -> bool {
@@ -348,6 +382,40 @@ impl Shared {
             .get(&index)
             .is_some_and(|slot| slot.snapshot.receiver.state == ReceiverState::Ready)
     }
+}
+
+/// Read the settings files again, as another service may have changed them.
+/// Returns the controller IDs with other settings now. What cannot be read
+/// stays as it was.
+fn read_again(shared: &SharedRef) -> Vec<String> {
+    let (names, lights, trigger_rumble, chatpads) = {
+        let shared = lock(shared);
+        (
+            shared.names.clone(),
+            shared.light_store(),
+            shared.trigger_rumble.clone(),
+            shared.chatpads.clone(),
+        )
+    };
+    let results = [
+        Some(names.refresh()),
+        lights.map(|s| s.refresh()),
+        trigger_rumble.map(|s| s.refresh()),
+        chatpads.map(|s| s.refresh()),
+    ];
+    let mut changed = Vec::new();
+    for result in results.into_iter().flatten() {
+        match result {
+            Ok(ids) => changed.extend(ids),
+            Err(e) => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "controller settings not read again, the earlier ones stay: {e}"
+                );
+            }
+        }
+    }
+    changed
 }
 
 fn path(text: &str) -> OwnedObjectPath {
@@ -934,6 +1002,18 @@ impl ControllerIface {
         Ok((shared.authorization, store))
     }
 
+    /// Change a kept setting with `job`, after the changes asked for before.
+    async fn store<T: Send + 'static>(
+        &self,
+        job: impl FnOnce() -> Result<T, String> + Send + 'static,
+    ) -> Result<T, MethodError> {
+        let worker = lock(&self.shared).worker.clone();
+        let result = worker.run(job).await;
+        result
+            .unwrap_or_else(|| Err("the change was not made".into()))
+            .map_err(MethodError::failed)
+    }
+
     /// The controller is still here and the receiver ready.
     fn present(&self, need_connected: bool) -> Result<Authorization, MethodError> {
         let shared = lock(&self.shared);
@@ -971,7 +1051,7 @@ impl ControllerIface {
         header: &Header<'_>,
         connection: &zbus::Connection,
         emitter: &SignalEmitter<'_>,
-        change: impl Fn(&mut Settings) -> Result<(), String>,
+        change: impl Fn(&mut Settings) -> Result<(), String> + Send + 'static,
     ) -> Result<(), MethodError> {
         let (mode, store) = self.tuning_store()?;
         let id = stable_id(&lock(&self.shared), self.receiver, self.key)?;
@@ -980,9 +1060,8 @@ impl ControllerIface {
         authorize(connection, header, mode, action::TUNE).await?;
         let id = stable_id(&lock(&self.shared), self.receiver, self.key)?;
         // The driver's loop reads the settings itself.
-        store
-            .update_settings(&id, |s| change(s))
-            .map_err(MethodError::failed)?;
+        self.store(move || store.update_settings(&id, change))
+            .await?;
         self.settings_changed(emitter).await?;
         Ok(())
     }
@@ -993,6 +1072,14 @@ impl ControllerIface {
         self.button_map_changed(emitter).await?;
         self.profiles_changed(emitter).await?;
         self.active_profile_changed(emitter).await
+    }
+
+    /// Signal every property that is kept per stable ID.
+    async fn kept_changed(&self, emitter: &SignalEmitter<'_>) -> zbus::Result<()> {
+        self.name_changed(emitter).await?;
+        self.trigger_rumble_changed(emitter).await?;
+        self.chatpad_changed(emitter).await?;
+        self.settings_changed(emitter).await
     }
 }
 
@@ -1057,18 +1144,14 @@ impl ControllerIface {
             return Err(MethodError::gone());
         }
         authorize(connection, &header, mode, action::RENAME).await?;
-        let renames = Arc::clone(&lock(&self.shared).renames);
-        {
-            // One rename at a time; the file is written without holding
-            // `Shared`, which every property read needs.
-            let _one = renames.lock().unwrap_or_else(PoisonError::into_inner);
+        let (id, names) = {
             let shared = lock(&self.shared);
-            let id = stable_id(&shared, self.receiver, self.key)?;
-            let mut names = shared.names.clone();
-            drop(shared);
-            names.set(&id, &name).map_err(MethodError::failed)?;
-            lock(&self.shared).names = names;
-        }
+            (
+                stable_id(&shared, self.receiver, self.key)?,
+                shared.names.clone(),
+            )
+        };
+        self.store(move || names.set(&id, &name)).await?;
         self.name_changed(&emitter).await?;
         Ok(())
     }
@@ -1097,22 +1180,34 @@ impl ControllerIface {
             queue(&shared, self.receiver, light_command(self.key, light))?;
             // The new light ends the blinking of `Identify`.
             shared.identifying.remove(&self.key);
-            shared.lights.insert(self.key, (light, false));
             let id = stable_id(&shared, self.receiver, self.key).ok();
-            id.zip(shared.light_store())
+            let kept = id.zip(shared.light_store());
+            shared.light_calls += 1;
+            let call = shared.light_calls;
+            let set = SetLight {
+                light,
+                unsaved: kept.is_some(),
+                call,
+            };
+            shared.lights.insert(self.key, set);
+            kept.map(|(id, store)| (id, store, call))
         };
-        if let Some((id, store)) = kept {
-            store
-                .update(&id, |p| {
-                    p.guide = Some(GuideLight { mode, brightness });
-                    Ok(())
-                })
-                .map_err(|e| {
-                    if let Some((_, unsaved)) = lock(&self.shared).lights.get_mut(&self.key) {
-                        *unsaved = true;
-                    }
-                    MethodError::failed(format!("the light was set but not kept: {e}"))
-                })?;
+        if let Some((id, store, call)) = kept {
+            let light = GuideLight { mode, brightness };
+            self.store(move || {
+                store
+                    .update(&id, |p| {
+                        p.guide = Some(light);
+                        Ok(())
+                    })
+                    .map_err(|e| format!("the light was set but not kept: {e}"))
+            })
+            .await?;
+            if let Some(set) = lock(&self.shared).lights.get_mut(&self.key)
+                && set.call == call
+            {
+                set.unsaved = false;
+            }
             self.settings_changed(&emitter).await?;
         }
         Ok(())
@@ -1131,7 +1226,7 @@ impl ControllerIface {
         for (key, value) in &settings {
             changes.push((key.clone(), setting_value(key, value)?));
         }
-        let change = |profile: &mut Profile| {
+        let change = move |profile: &mut Profile| {
             for (key, value) in &changes {
                 settings::set(&mut profile.tuning, key, value.clone())?;
             }
@@ -1153,11 +1248,12 @@ impl ControllerIface {
         authorize(connection, &header, mode, action::TUNE).await?;
         let id = stable_id(&lock(&self.shared), self.receiver, self.key)?;
         // The driver's loop reads the settings itself.
-        store
-            .update(&id, |profile| {
+        self.store(move || {
+            store.update(&id, |profile| {
                 change(profile).and_then(|()| profile.tuning.validate().map_err(|e| e.to_string()))
             })
-            .map_err(MethodError::failed)?;
+        })
+        .await?;
         self.settings_changed(&emitter).await?;
         Ok(())
     }
@@ -1174,22 +1270,29 @@ impl ControllerIface {
         authorize(connection, &header, mode, action::TUNE).await?;
         let id = stable_id(&lock(&self.shared), self.receiver, self.key)?;
         let had_light = store.get(&id).guide.is_some();
-        store
-            .update(&id, |profile| {
+        let last_call = |shared: &Shared| shared.lights.get(&self.key).map(|set| set.call);
+        let before = last_call(&lock(&self.shared));
+        self.store(move || {
+            store.update(&id, |profile| {
                 *profile = Profile {
                     map: profile.map,
                     ..Profile::default()
                 };
                 Ok(())
             })
-            .map_err(MethodError::failed)?;
+        })
+        .await?;
         // The light the controller starts with, now rather than at the
         // next connection.
         let connected = self.present(true).is_ok();
         {
             let mut shared = lock(&self.shared);
-            let had_light = shared.lights.remove(&self.key).is_some() || had_light;
-            if had_light && connected {
+            // One set since then stays.
+            let newer = last_call(&shared) != before;
+            if !newer {
+                shared.lights.remove(&self.key);
+            }
+            if !newer && connected && (had_light || before.is_some()) {
                 shared.identifying.remove(&self.key);
                 let _ = queue(&shared, self.receiver, light_command(self.key, START_LIGHT));
             }
@@ -1208,7 +1311,7 @@ impl ControllerIface {
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), MethodError> {
         let changes = map_changes(&map)?;
-        let change = |s: &mut Settings| {
+        let change = move |s: &mut Settings| {
             let mut profile = s.applied();
             for &(index, target) in &changes {
                 profile.map.set(index, target);
@@ -1245,7 +1348,7 @@ impl ControllerIface {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), MethodError> {
-        self.change_settings(&header, connection, &emitter, |s| s.add(&name))
+        self.change_settings(&header, connection, &emitter, move |s| s.add(&name))
             .await
     }
 
@@ -1258,7 +1361,7 @@ impl ControllerIface {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), MethodError> {
-        self.change_settings(&header, connection, &emitter, |s| s.remove(&name))
+        self.change_settings(&header, connection, &emitter, move |s| s.remove(&name))
             .await
     }
 
@@ -1270,7 +1373,7 @@ impl ControllerIface {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), MethodError> {
-        self.change_settings(&header, connection, &emitter, |s| {
+        self.change_settings(&header, connection, &emitter, move |s| {
             s.rename(&name, &new_name)
         })
         .await
@@ -1284,7 +1387,7 @@ impl ControllerIface {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), MethodError> {
-        self.change_settings(&header, connection, &emitter, |s| s.select(&name))
+        self.change_settings(&header, connection, &emitter, move |s| s.select(&name))
             .await
     }
 
@@ -1496,6 +1599,21 @@ impl ControllerIface {
         path(&receiver_path(self.receiver))
     }
 
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn connection(&self) -> String {
+        connection::RECEIVER.into()
+    }
+
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn driver(&self) -> String {
+        lock(&self.shared).driver.clone()
+    }
+
+    #[zbus(property)]
+    fn features(&self) -> Vec<String> {
+        lock(&self.shared).controller_features.clone()
+    }
+
     #[zbus(property)]
     fn state(&self) -> String {
         self.info(|c, _| c.state.as_str().to_owned())
@@ -1545,7 +1663,7 @@ impl ControllerIface {
     #[zbus(property)]
     fn name(&self) -> String {
         self.info(|c, names| match &c.id {
-            Some(id) if id.stable => names.get(&id.hex).unwrap_or_default().to_owned(),
+            Some(id) if id.stable => names.get(&id.hex).unwrap_or_default(),
             _ => String::new(),
         })
         .unwrap_or_default()
@@ -1795,6 +1913,8 @@ enum Update {
     Preview(u64, RawSticks),
     /// The driver uses another idle time than `IdlePowerOff` said.
     IdlePowerOff,
+    /// The settings files had other settings for these controller IDs.
+    ReadAgain(Vec<String>),
     /// Receiver `index` is gone: its object goes (`receiver0` shows
     /// `absent` instead).
     Remove(u32),
@@ -1808,7 +1928,7 @@ impl Update {
             Self::Add { index, .. } | Self::Snapshot(index, _) | Self::Remove(index) => {
                 Some(*index)
             }
-            Self::Stop | Self::Preview(..) | Self::IdlePowerOff => None,
+            Self::Stop | Self::Preview(..) | Self::IdlePowerOff | Self::ReadAgain(_) => None,
         }
     }
 }
@@ -1902,6 +2022,7 @@ pub struct Server {
     /// comes back with the same ones.
     queues: Mutex<HashMap<u32, Queues>>,
     previews: Previews,
+    shared: SharedRef,
     thread: Option<JoinHandle<()>>,
     connection: Connection,
 }
@@ -1970,6 +2091,12 @@ impl Server {
         let previews = Previews::default();
         let first = Queues::new(0, update_tx.clone(), previews.clone());
         let shared = Arc::new(Mutex::new(Shared {
+            driver: config.backend.clone(),
+            controller_features: features
+                .iter()
+                .filter(|f| features::of_a_controller(f))
+                .cloned()
+                .collect(),
             receivers: BTreeMap::from([(
                 0,
                 Slot::new(first.commands.clone(), first.sound.clone()),
@@ -1983,10 +2110,12 @@ impl Server {
             previews: previews.clone(),
             sockets: OpenSockets::default(),
             lights: HashMap::new(),
+            light_calls: 0,
             identifying: HashMap::new(),
             identify_calls: 0,
             authorization,
-            renames: Arc::new(Mutex::new(())),
+            worker: Worker::start("ruxone-settings")
+                .map_err(|e| StartError::Bus(zbus::Error::Failure(e.to_string())))?,
         }));
         // Export the fixed objects through the builder, not
         // `object_server().at()` after `build()`: only then does `build()`
@@ -2028,14 +2157,16 @@ impl Server {
             }
         }
         let bus = connection.clone();
+        let for_thread = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
             .name("ruxone-dbus".into())
-            .spawn(move || run(&bus, &shared, &update_rx))
+            .spawn(move || run(&bus, &for_thread, &update_rx))
             .map_err(|e| StartError::Bus(zbus::Error::Failure(e.to_string())))?;
         Ok(Self {
             updates: update_tx,
             queues: Mutex::new(HashMap::from([(0, first)])),
             previews,
+            shared,
             thread: Some(thread),
             connection,
         })
@@ -2082,6 +2213,17 @@ impl Server {
         }
     }
 
+    /// Read the settings files again now. The server does it by itself when
+    /// a snapshot has a new controller; this is for a backend that uses the
+    /// settings before it publishes that one. It reads files, so never call it
+    /// from a loop that must not wait.
+    pub fn read_settings_again(&self) {
+        let ids = read_again(&self.shared);
+        if !ids.is_empty() {
+            let _ = self.updates.send(Update::ReadAgain(ids));
+        }
+    }
+
     pub fn connection(&self) -> &Connection {
         &self.connection
     }
@@ -2110,6 +2252,8 @@ const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// The bus thread: apply updates until told to stop.
 fn run(connection: &Connection, shared: &SharedRef, updates: &Receiver<Update>) {
     let mut published: HashMap<u32, Published> = HashMap::new();
+    // IDs whose kept settings changed and are not signalled yet.
+    let mut unsent = HashSet::new();
     while let Ok(first) = updates.recv() {
         let mut batch = VecDeque::from([first]);
         while let Ok(next) = updates.try_recv() {
@@ -2129,7 +2273,10 @@ fn run(connection: &Connection, shared: &SharedRef, updates: &Receiver<Update>) 
             {
                 continue;
             }
-            if let Err(e) = handle_update(connection, shared, update, &mut published) {
+            let result = handle_update(connection, shared, update, &mut published, &mut unsent);
+            // Also after an error, and again with the next update if it fails.
+            let result = result.and(kept_changed(connection, shared, &mut unsent));
+            if let Err(e) = result {
                 // Not `eprintln!`, which would end this thread with a panic when
                 // nobody reads stderr any more.
                 let _ = writeln!(std::io::stderr(), "D-Bus update failed: {e}");
@@ -2146,11 +2293,12 @@ fn handle_update(
     shared: &SharedRef,
     update: Update,
     published: &mut HashMap<u32, Published>,
+    unsent: &mut HashSet<String>,
 ) -> zbus::Result<()> {
     match update {
         Update::Snapshot(index, snapshot) => {
             let published = published.entry(index).or_default();
-            apply(connection, shared, index, *snapshot, published)
+            apply(connection, shared, index, *snapshot, published, unsent)
         }
         Update::Add {
             index,
@@ -2160,7 +2308,8 @@ fn handle_update(
         Update::Remove(index) => {
             let mut state = published.remove(&index).unwrap_or_default();
             // Controllers and headsets go first, then the object.
-            let result = apply(connection, shared, index, Snapshot::default(), &mut state);
+            let empty = Snapshot::default();
+            let result = apply(connection, shared, index, empty, &mut state, unsent);
             if index == 0 {
                 published.insert(0, state);
                 return result;
@@ -2190,8 +2339,36 @@ fn handle_update(
                     .idle_power_off_changed(manager.signal_emitter()),
             )
         }
+        Update::ReadAgain(ids) => {
+            unsent.extend(ids);
+            Ok(())
+        }
         Update::Stop => Ok(()),
     }
+}
+
+/// Signal the kept settings of the connected controllers with the IDs in
+/// `unsent`, which is empty after that.
+fn kept_changed(
+    connection: &Connection,
+    shared: &SharedRef,
+    unsent: &mut HashSet<String>,
+) -> zbus::Result<()> {
+    if unsent.is_empty() {
+        return Ok(());
+    }
+    let keys = lock(shared).with_ids(unsent);
+    for key in keys {
+        // One without an object yet is announced with the new settings.
+        if let Ok(controller) = connection
+            .object_server()
+            .interface::<_, ControllerIface>(controller_path(key).as_str())
+        {
+            zbus::block_on(controller.get().kept_changed(controller.signal_emitter()))?;
+        }
+    }
+    unsent.clear();
+    Ok(())
 }
 
 /// Send `InputPreview` of controller `key` to each of its watchers.
@@ -2365,7 +2542,17 @@ fn apply(
     index: u32,
     next: Snapshot,
     published: &mut Published,
+    unsent: &mut HashSet<String>,
 ) -> zbus::Result<()> {
+    // One that connects may have been with another service before.
+    let connects = lock(shared).receivers.get(&index).is_some_and(|slot| {
+        let known = &slot.snapshot.controllers;
+        let is_new = |c: &ControllerInfo| known.iter().all(|k| k.key != c.key);
+        next.controllers.iter().any(is_new)
+    });
+    if connects {
+        unsent.extend(read_again(shared));
+    }
     let previous = {
         let mut guard = lock(shared);
         let Some(slot) = guard.receivers.get_mut(&index) else {
@@ -2588,10 +2775,7 @@ fn controller_changed(
     if previous.is_none_or(|a| a.id != b.id) {
         zbus::block_on(iface.id_changed(emitter))?;
         zbus::block_on(iface.id_stable_changed(emitter))?;
-        zbus::block_on(iface.name_changed(emitter))?;
-        zbus::block_on(iface.trigger_rumble_changed(emitter))?;
-        zbus::block_on(iface.chatpad_changed(emitter))?;
-        zbus::block_on(iface.settings_changed(emitter))?;
+        zbus::block_on(iface.kept_changed(emitter))?;
     }
     if previous.is_none_or(|a| a.connected_since != b.connected_since) {
         zbus::block_on(iface.connected_since_changed(emitter))?;

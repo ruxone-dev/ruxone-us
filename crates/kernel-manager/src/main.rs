@@ -529,6 +529,7 @@ impl Receiver {
         settings: &Settings,
         boot: u64,
         next: &mut u64,
+        server: &Server,
     ) {
         let mut snapshot = Snapshot {
             receiver: device.info,
@@ -550,6 +551,7 @@ impl Receiver {
             let paths = node.pads(&module.name);
             self.pads
                 .retain(|p| paths.iter().any(|path| p.node.matches(path)));
+            let known = self.pads.len();
             for path in paths {
                 if self.pads.iter().any(|p| p.node.matches(&path)) {
                     continue;
@@ -558,6 +560,11 @@ impl Receiver {
                     *next += 1;
                     self.pads.push(Pad::new(node, *next));
                 }
+            }
+            if self.pads.len() > known {
+                // Another service may have changed the settings of one that
+                // connects, and they are used below, before it is published.
+                server.read_settings_again();
             }
             snapshot.controllers = self
                 .pads
@@ -688,7 +695,7 @@ fn serve(
                     rx.node = Some(node);
                 }
                 rx.await_driver(&mut device);
-                rx.refresh(device, &module, &settings, boot, &mut next);
+                rx.refresh(device, &module, &settings, boot, &mut next, &server);
             }
             if let Some(setting) = &settings.idle {
                 idle.follow(sys, &module, setting, &server);
@@ -804,7 +811,10 @@ fn identity_and_settings_are_those_of_ruxone_usd() -> Result<(), Box<dyn std::er
     let found = settings.identity(&pad, &module).ok_or("no identity")?;
     assert!(found.stable);
     assert_eq!(found.hex, id);
-    assert_eq!(NameStore::load(&state)?.get(&found.hex), Some("Couch"));
+    assert_eq!(
+        NameStore::load(&state)?.get(&found.hex),
+        Some("Couch".into())
+    );
     assert!(settings.trigger.is_some_and(|t| t.get(&found.hex)));
     assert!(settings.chatpads.is_some_and(|c| c.get(&found.hex)));
     assert_eq!(settings.store.get(&found.hex), chosen);

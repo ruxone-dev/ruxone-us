@@ -144,6 +144,13 @@
     <property name="ChargingState" type="s" access="read"/>
     <property name="Chatpad" type="s" access="read"/>
     <property name="ConnectedSince" type="t" access="read"/>
+    <property name="Connection" type="s" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="Driver" type="s" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="Features" type="as" access="read"/>
     <property name="FirmwareVersion" type="s" access="read"/>
     <property name="FirmwareVersionFull" type="s" access="read"/>
     <property name="HardwareVersion" type="s" access="read"/>
@@ -253,6 +260,13 @@
     <property name="ChargingState" type="s" access="read"/>
     <property name="Chatpad" type="s" access="read"/>
     <property name="ConnectedSince" type="t" access="read"/>
+    <property name="Connection" type="s" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="Driver" type="s" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="Features" type="as" access="read"/>
     <property name="FirmwareVersion" type="s" access="read"/>
     <property name="FirmwareVersionFull" type="s" access="read"/>
     <property name="HardwareVersion" type="s" access="read"/>

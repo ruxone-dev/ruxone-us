@@ -233,4 +233,16 @@ pub trait Controller {
     /// Minor version 1.
     #[zbus(property)]
     fn input_device(&self) -> zbus::Result<String>;
+
+    /// Minor version 17: `receiver`, `cable` or `bluetooth`.
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn connection(&self) -> zbus::Result<String>;
+
+    /// Minor version 17.
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn driver(&self) -> zbus::Result<String>;
+
+    /// Minor version 17: what of `Features` this controller has.
+    #[zbus(property)]
+    fn features(&self) -> zbus::Result<Vec<String>>;
 }

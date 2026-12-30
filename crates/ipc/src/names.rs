@@ -8,27 +8,23 @@
 //! ```
 //!
 //! Lines that do not parse are dropped on load. Writes go to a temporary
-//! file that replaces the old one, so a crash leaves either version.
+//! file that replaces the old one, so a crash leaves either version. Another
+//! service may use the same directory.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, fchown};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use crate::kept::{Entries, Format, Kept, MAX_CONTROLLERS};
 use crate::{is_id, validate_name};
 
 pub const NAMES_FILE: &str = "controller-names";
 const HEADER: &str = "ruxone controller names v1";
-/// More entries than anyone has controllers; bounds the file.
-pub const MAX_NAMES: usize = 256;
 
+/// Cheap to clone; every clone sees the same names.
 #[derive(Clone, Debug, Default)]
-pub struct NameStore {
-    /// `None`: names live in memory only (no state directory).
-    path: Option<PathBuf>,
-    names: BTreeMap<String, String>,
-}
+pub struct NameStore(Kept<String>);
 
 impl NameStore {
     /// Names kept in memory only.
@@ -39,68 +35,46 @@ impl NameStore {
     /// Load `dir/controller-names`; a missing file is an empty store, one
     /// of an unknown version an error.
     pub fn load(dir: &Path) -> io::Result<Self> {
-        let path = dir.join(NAMES_FILE);
-        let mut names = BTreeMap::new();
-        match read_file(&path) {
-            Ok(text) => {
-                for line in known_lines(&text, HEADER)? {
-                    if let Some((id, name)) = line.split_once('\t')
-                        && is_id(id)
-                        && !name.is_empty()
-                        && validate_name(name).is_ok()
-                        && names.len() < MAX_NAMES
-                    {
-                        names.insert(id.to_owned(), name.to_owned());
-                    }
-                }
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
-        Ok(Self {
-            path: Some(path),
-            names,
-        })
+        let format = Format {
+            header: HEADER,
+            parse,
+            line: String::clone,
+        };
+        Kept::load(dir.join(NAMES_FILE), format).map(Self)
     }
 
-    pub fn get(&self, id: &str) -> Option<&str> {
-        self.names.get(id).map(String::as_str)
+    pub fn get(&self, id: &str) -> Option<String> {
+        self.0.get(id, |name| name.cloned())
     }
 
-    /// Set (or with `""` clear) the name of `id` and write the file. On a
-    /// write error the store is left unchanged.
-    pub fn set(&mut self, id: &str, name: &str) -> Result<(), String> {
-        if !is_id(id) {
-            return Err("not a controller ID".into());
-        }
+    /// Read the file again, as another service may have changed it. Returns
+    /// the IDs whose name is another one now; nothing changes on an error.
+    pub fn refresh(&self) -> io::Result<Vec<String>> {
+        self.0.refresh()
+    }
+
+    /// Set (or with `""` clear) the name of `id` and store it; unchanged on
+    /// an error.
+    pub fn set(&self, id: &str, name: &str) -> Result<(), String> {
         validate_name(name)?;
-        let mut next = self.names.clone();
-        if name.is_empty() {
-            next.remove(id);
-        } else {
-            if !next.contains_key(id) && next.len() >= MAX_NAMES {
-                return Err("too many named controllers".into());
-            }
-            next.insert(id.to_owned(), name.to_owned());
-        }
-        if let Some(path) = &self.path {
-            write(path, &next).map_err(|e| format!("{}: {e}", path.display()))?;
-        }
-        self.names = next;
-        Ok(())
+        let name = (!name.is_empty()).then(|| name.to_owned());
+        self.0.change(id, |_| Ok(name))
     }
 }
 
-fn write(path: &Path, names: &BTreeMap<String, String>) -> io::Result<()> {
-    let mut text = String::from(HEADER);
-    text.push('\n');
-    for (id, name) in names {
-        text.push_str(id);
-        text.push('\t');
-        text.push_str(name);
-        text.push('\n');
+fn parse(text: &str, header: &str) -> io::Result<Entries<String>> {
+    let mut names = Entries::new();
+    for line in known_lines(text, header)? {
+        if let Some((id, name)) = line.split_once('\t')
+            && is_id(id)
+            && !name.is_empty()
+            && validate_name(name).is_ok()
+            && names.len() < MAX_CONTROLLERS
+        {
+            names.insert(id.to_owned(), name.to_owned());
+        }
     }
-    replace_file(path, &text)
+    Ok(names)
 }
 
 /// Read a settings file: a regular one of sensible size, never through a
@@ -137,9 +111,18 @@ pub(crate) fn known_lines<'a>(text: &'a str, header: &str) -> io::Result<std::st
     }
 }
 
-/// Write `text` to a new owner-only file that replaces `path`. In another
-/// user's directory root gives it to that user, so that a service started as
-/// root leaves nothing the other one cannot use.
+/// In another user's directory root gives `file`, which it just made there
+/// for `path`, to that user, so that a service started as root leaves nothing
+/// the other one cannot use.
+pub(crate) fn keep_owner(file: &fs::File, path: &Path) -> io::Result<()> {
+    let dir = fs::metadata(path.parent().unwrap_or(path))?;
+    if file.metadata()?.uid() == 0 && dir.uid() != 0 {
+        fchown(file, Some(dir.uid()), Some(dir.gid()))?;
+    }
+    Ok(())
+}
+
+/// Write `text` to a new owner-only file that replaces `path`.
 pub(crate) fn replace_file(path: &Path, text: &str) -> io::Result<()> {
     let temp = path.with_extension(format!("tmp{}", std::process::id()));
     // Left by a crash. The new file must be new: never through a link.
@@ -150,10 +133,7 @@ pub(crate) fn replace_file(path: &Path, text: &str) -> io::Result<()> {
             .create_new(true)
             .mode(0o600)
             .open(&temp)?;
-        let dir = fs::metadata(path.parent().unwrap_or(path))?;
-        if file.metadata()?.uid() == 0 && dir.uid() != 0 {
-            fchown(&file, Some(dir.uid()), Some(dir.gid()))?;
-        }
+        keep_owner(&file, path)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         fs::rename(&temp, path)
@@ -167,6 +147,7 @@ pub(crate) fn replace_file(path: &Path, text: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("ruxone-ipc-{tag}-{}", std::process::id()));
@@ -179,11 +160,11 @@ mod tests {
     fn set_persists_and_clears() {
         let dir = temp_dir("names");
         let id = "0123456789abcdef0123456789abcdef";
-        let mut store = NameStore::load(&dir).unwrap_or_else(|e| panic!("{e}"));
+        let store = NameStore::load(&dir).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(store.get(id), None);
         store.set(id, "Couch pad").unwrap_or_else(|e| panic!("{e}"));
         let again = NameStore::load(&dir).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(again.get(id), Some("Couch pad"));
+        assert_eq!(again.get(id), Some("Couch pad".into()));
         store.set(id, "").unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(
             NameStore::load(&dir).map(|s| s.get(id).is_none()).ok(),
@@ -204,13 +185,16 @@ mod tests {
         )
         .unwrap_or_else(|e| panic!("{e}"));
         let store = NameStore::load(&dir).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(store.get(good), Some("ok"));
-        assert_eq!(store.names.len(), 1);
+        assert_eq!(store.get(good), Some("ok".into()));
+        assert!(store.get("short").is_none());
         fs::write(dir.join(NAMES_FILE), format!("other header\n{good}\tok\n"))
             .unwrap_or_else(|e| panic!("{e}"));
         assert!(NameStore::load(&dir).is_err());
         fs::write(dir.join(NAMES_FILE), "").unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(NameStore::load(&dir).map(|s| s.names.len()).ok(), Some(0));
+        assert_eq!(
+            NameStore::load(&dir).map(|s| s.get(good).is_none()).ok(),
+            Some(true)
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -262,9 +246,9 @@ mod tests {
 
     #[test]
     fn memory_store_works_without_a_file() {
-        let mut store = NameStore::in_memory();
+        let store = NameStore::in_memory();
         let id = "00000000000000000000000000000000";
         store.set(id, "x").unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(store.get(id), Some("x"));
+        assert_eq!(store.get(id), Some("x".into()));
     }
 }

@@ -16,23 +16,20 @@
 //! line, no names) is read and written back as version 2. The radio loop
 //! reads the settings while it runs; clients change them over D-Bus.
 
-use std::collections::BTreeMap;
 use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::path::Path;
 
 use ruxone_controller::ButtonMap;
 use ruxone_controller::remap::BUTTONS;
 use ruxone_controller::tuning::{Curve, GuideLight, Profile, StickTuning, TriggerTuning, Tuning};
 
-use crate::names::replace_file;
+use crate::kept::{Entries, Format, Kept, MAX_CONTROLLERS};
+use crate::names::known_lines;
 use crate::{is_id, validate_name};
 
 pub const TUNING_FILE: &str = "controller-tuning";
 const HEADER: &str = "ruxone controller tuning v2";
 const HEADER_V1: &str = "ruxone controller tuning v1";
-/// Bounds the file.
-const MAX_CONTROLLERS: usize = 256;
 
 /// One setting's value, typed as on D-Bus: a percentage (`y`), a curve
 /// name (`s`) or a switch (`b`).
@@ -475,24 +472,9 @@ fn line(settings: &Settings) -> String {
     fields.join("\t")
 }
 
-#[derive(Debug, Default)]
-struct Inner {
-    /// Held only to look up or swap, never during a file write: the radio
-    /// loop must not wait for one.
-    settings: Mutex<BTreeMap<String, Settings>>,
-    /// Serialises changes.
-    writing: Mutex<()>,
-    /// `None`: kept in memory only.
-    path: Option<PathBuf>,
-}
-
 /// Cheap to clone; every clone sees the same settings.
 #[derive(Clone, Debug, Default)]
-pub struct TuningStore(Arc<Inner>);
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
+pub struct TuningStore(Kept<Settings>);
 
 impl TuningStore {
     pub fn in_memory() -> Self {
@@ -503,53 +485,29 @@ impl TuningStore {
     /// that do not parse are dropped. A version 1 file is read and
     /// written back as version 2 on the next change.
     pub fn load(dir: &Path) -> io::Result<Self> {
-        let path = dir.join(TUNING_FILE);
-        let text = match crate::names::read_file(&path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(e),
+        let format = Format {
+            header: HEADER,
+            parse: parse_file,
+            line,
         };
-        let mut settings = BTreeMap::new();
-        let mut lines = text.lines();
-        let header = lines.next();
-        let parse: fn(&str) -> Option<Settings> = match header {
-            None => parse_line,
-            Some(HEADER) => parse_line,
-            Some(HEADER_V1) => parse_line_v1,
-            // A newer version's file: kept as it is, not overwritten.
-            Some(_) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "unknown file version",
-                ));
-            }
-        };
-        for line in lines {
-            if let Some((id, rest)) = line.split_once('\t')
-                && is_id(id)
-                && settings.len() < MAX_CONTROLLERS
-                && let Some(s) = parse(rest)
-            {
-                settings.insert(id.to_owned(), s);
-            }
-        }
-        Ok(Self(Arc::new(Inner {
-            settings: Mutex::new(settings),
-            writing: Mutex::new(()),
-            path: Some(path),
-        })))
+        Kept::load(dir.join(TUNING_FILE), format).map(Self)
+    }
+
+    /// Read the file again, as another service may have changed it. Returns
+    /// the IDs with other settings now; nothing changes on an error.
+    pub fn refresh(&self) -> io::Result<Vec<String>> {
+        self.0.refresh()
     }
 
     /// The settings of `id`: one default profile if none were chosen.
     pub fn settings(&self, id: &str) -> Settings {
-        lock(&self.0.settings).get(id).cloned().unwrap_or_default()
+        self.0.get(id, |s| s.cloned().unwrap_or_default())
     }
 
     /// What applies to `id` now: its active profile and light.
     pub fn get(&self, id: &str) -> Profile {
-        lock(&self.0.settings)
-            .get(id)
-            .map_or_else(Profile::default, Settings::applied)
+        self.0
+            .get(id, |s| s.map_or_else(Profile::default, Settings::applied))
     }
 
     /// Change the active profile and light of `id` with `change` and store
@@ -575,39 +533,36 @@ impl TuningStore {
         id: &str,
         change: impl FnOnce(&mut Settings) -> Result<(), String>,
     ) -> Result<Settings, String> {
-        if !is_id(id) {
-            return Err("not a controller ID".into());
-        }
-        let _one = lock(&self.0.writing);
-        let mut next = lock(&self.0.settings).clone();
-        let mut settings = next.get(id).cloned().unwrap_or_default();
-        let before = settings.clone();
-        change(&mut settings)?;
-        settings.check()?;
-        if settings == before {
-            return Ok(settings);
-        }
-        if settings == Settings::default() {
-            next.remove(id);
-        } else {
-            if !next.contains_key(id) && next.len() >= MAX_CONTROLLERS {
-                return Err("too many controllers with settings".into());
-            }
-            next.insert(id.to_owned(), settings.clone());
-        }
-        if let Some(path) = &self.0.path {
-            let mut text = format!("{HEADER}\n");
-            for (id, s) in &next {
-                text.push_str(id);
-                text.push('\t');
-                text.push_str(&line(s));
-                text.push('\n');
-            }
-            replace_file(path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
-        }
-        *lock(&self.0.settings) = next;
+        let mut settings = Settings::default();
+        self.0.change(id, |old| {
+            settings = old.cloned().unwrap_or_default();
+            change(&mut settings)?;
+            settings.check()?;
+            Ok((settings != Settings::default()).then(|| settings.clone()))
+        })?;
         Ok(settings)
     }
+}
+
+/// The settings in a file; version 1 has another first line than `header`.
+fn parse_file(text: &str, header: &str) -> io::Result<Entries<Settings>> {
+    let (header, parse): (_, fn(&str) -> Option<Settings>) =
+        if text.lines().next() == Some(HEADER_V1) {
+            (HEADER_V1, parse_line_v1)
+        } else {
+            (header, parse_line)
+        };
+    let mut settings = Entries::new();
+    for line in known_lines(text, header)? {
+        if let Some((id, rest)) = line.split_once('\t')
+            && is_id(id)
+            && settings.len() < MAX_CONTROLLERS
+            && let Some(s) = parse(rest)
+        {
+            settings.insert(id.to_owned(), s);
+        }
+    }
+    Ok(settings)
 }
 
 #[cfg(test)]

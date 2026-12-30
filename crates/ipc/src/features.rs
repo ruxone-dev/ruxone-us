@@ -44,3 +44,9 @@ pub const ALL: [&str; 19] = [
     FIRMWARE_INSTALL,
     CHATPAD,
 ];
+
+/// Whether `feature` is one of a controller, so that `Controller.Features`
+/// can list it. The others belong to the receiver or the whole service.
+pub fn of_a_controller(feature: &str) -> bool {
+    ALL.contains(&feature) && !matches!(feature, PAIRING | WAKE | IDLE_POWER_OFF | FIRMWARE_INSTALL)
+}
