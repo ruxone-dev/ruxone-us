@@ -158,6 +158,9 @@ impl GuideLight {
 pub struct Profile {
     pub tuning: Tuning,
     pub map: crate::ButtonMap,
+    /// The button that asks for the next profile while Guide is held, an
+    /// index of [`crate::remap::BUTTONS`]; `None` also with one profile only.
+    pub profile_button: Option<usize>,
     pub guide: Option<GuideLight>,
 }
 

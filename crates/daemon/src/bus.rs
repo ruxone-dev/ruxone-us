@@ -366,6 +366,12 @@ impl Control for ChannelReport {
         self.inner.as_ref()?.profile(id)
     }
 
+    fn next_profile(&mut self, key: u64) {
+        if let Some(inner) = &mut self.inner {
+            inner.next_profile(key);
+        }
+    }
+
     fn preview_wanted(&self, key: u64) -> bool {
         self.inner.as_ref().is_some_and(|c| c.preview_wanted(key))
     }
@@ -440,6 +446,10 @@ impl Control for SessionControl {
 
     fn profile(&self, id: &ControllerId) -> Option<Profile> {
         id.stable.then(|| self.tuning.get(&id.to_hex()))
+    }
+
+    fn next_profile(&mut self, key: u64) {
+        self.handle.next_profile(key);
     }
 
     fn preview_wanted(&self, key: u64) -> bool {

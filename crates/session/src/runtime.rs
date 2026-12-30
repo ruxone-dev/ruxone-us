@@ -27,7 +27,7 @@ use ruxone_transport_usb::InEndpoint;
 use crate::audio::{AudioState, service_audio};
 use crate::channel::ChannelPolicy;
 use crate::control::{
-    ControlState, follow_triggers, service_control, service_triggers, stop_chatpads,
+    ControlState, expire_guides, follow_triggers, service_control, service_triggers, stop_chatpads,
 };
 use crate::device::{hex, log_packet};
 use crate::gip::{AUTH_DONE_WITHOUT, AUTH_GIVEN_UP, GipClient, GipOut, GipStage, UNKNOWN_DEVICE};
@@ -1691,6 +1691,7 @@ where
                 session.sample_channel_load(io, log);
             } else {
                 stop_chatpads(session);
+                expire_guides(session);
             }
             service_pads(io, log, session);
             service_audio(io, log, session, Instant::now());
@@ -5002,11 +5003,13 @@ mod tests {
     #[derive(Clone, Default)]
     struct TuningControl(std::rc::Rc<std::cell::RefCell<TuningState>>);
 
-    /// Profiles by ID hex, watched keys, previews sent.
+    /// Profiles by ID hex, watched keys, previews sent, keys that asked for
+    /// their next profile.
     type TuningState = (
         HashMap<String, ruxone_controller::Profile>,
         HashSet<u64>,
         Vec<(u64, ruxone_controller::RawSticks)>,
+        Vec<u64>,
     );
 
     impl Control for TuningControl {
@@ -5026,6 +5029,9 @@ mod tests {
                     .copied()
                     .unwrap_or_default(),
             )
+        }
+        fn next_profile(&mut self, key: u64) {
+            self.0.borrow_mut().3.push(key);
         }
         fn preview_wanted(&self, key: u64) -> bool {
             self.0.borrow().1.contains(&key)
@@ -5162,6 +5168,70 @@ mod tests {
             session.gip[0].as_ref().and_then(GipClient::profile),
             Some(Profile::default())
         );
+    }
+
+    /// Guide with the profile button asks for the next profile and shows a
+    /// game neither; Guide alone reaches the game a moment later.
+    #[test]
+    fn the_profile_button_asks_for_the_next_profile() {
+        use ruxone_controller::{BTN_MODE, BTN_SELECT, Profile, VIRTUAL_KEY_GUIDE};
+        let id = crate::identity::IdentityKey::from_bytes([7; 32]).controller_id(b"A");
+        let control = TuningControl::default();
+        let profile = Profile {
+            profile_button: ruxone_controller::remap::button("view"),
+            ..Profile::default()
+        };
+        control.0.borrow_mut().0.insert(id.to_hex(), profile);
+        let log = test_log();
+        PADS.with(|p| p.borrow_mut().clear());
+        let mut io = RecIo::default();
+        let mut session = session_with(&mut io, &log, 1, true);
+        session.control.set(Box::new(control.clone()));
+        create_pad(&mut io, &log, &mut session, 1);
+        session.gip[0]
+            .as_mut()
+            .unwrap_or_else(|| panic!("gip"))
+            .set_test_gamepad(Gamepad::new(Features::default()));
+        set_identity(&mut session, 1, id);
+        serve_control(&mut io, &log, &mut session);
+        let pad = created_pads().remove(0).1;
+        let shown = |code: u16| -> Vec<i32> {
+            let pad = pad.borrow();
+            let keys = pad.emitted.iter().flatten().filter(|c| c.code == code);
+            keys.map(|c| c.value).collect()
+        };
+        let mut io = RecIo::default();
+        let mut guide = |session: &mut Session<FakePad>, down: u8| {
+            let frame = [0x07, 0x20, 0x05, 2, down, VIRTUAL_KEY_GUIDE];
+            handle_gip(&mut io, &log, session, 1, &frame).unwrap_or_else(|e| panic!("{e}"));
+        };
+        let view = |session: &mut Session<FakePad>, down: bool| {
+            let mut frame = [0u8; 4 + 14];
+            frame[..4].copy_from_slice(&[0x20, 0x00, 0x05, 14]);
+            frame[4] = u8::from(down) << 3;
+            let mut io = RecIo::default();
+            handle_gip(&mut io, &log, session, 1, &frame).unwrap_or_else(|e| panic!("{e}"));
+        };
+        guide(&mut session, 1);
+        view(&mut session, true);
+        serve_control(&mut RecIo::default(), &log, &mut session);
+        serve_control(&mut RecIo::default(), &log, &mut session);
+        let key = session.control.connections[&1].key;
+        assert_eq!(control.0.borrow().3, [key], "once");
+        view(&mut session, false);
+        guide(&mut session, 0);
+        assert_eq!((shown(BTN_MODE), shown(BTN_SELECT)), (vec![], vec![]));
+        guide(&mut session, 1);
+        serve_control(&mut RecIo::default(), &log, &mut session);
+        assert_eq!(shown(BTN_MODE), []);
+        guide(&mut session, 0);
+        serve_control(&mut RecIo::default(), &log, &mut session);
+        assert_eq!(shown(BTN_MODE), [1], "for a moment");
+        std::thread::sleep(ruxone_controller::GuideWait::Release.time());
+        // As while the receiver changes the channel.
+        expire_guides(&mut session);
+        assert_eq!(shown(BTN_MODE), [1, 0]);
+        assert_eq!(control.0.borrow().3.len(), 1);
     }
 
     /// Eight controllers (the number Microsoft documents): own slots,

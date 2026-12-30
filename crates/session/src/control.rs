@@ -144,6 +144,9 @@ pub trait Control {
     fn profile(&self, _id: &ControllerId) -> Option<Profile> {
         None
     }
+    /// The controller of connection `key`, which has a stable ID, asked for
+    /// its next profile.
+    fn next_profile(&mut self, _key: u64) {}
     /// Whether an app watches the untuned input of connection `key`.
     fn preview_wanted(&self, _key: u64) -> bool {
         false
@@ -457,6 +460,8 @@ where
     if result.is_ok() {
         profiles(log, session, control.as_ref());
     }
+    expire_guides(session);
+    next_profiles(log, session, control.as_mut());
     // Also after an error: one that was switched off has to stop.
     result = result.and(chatpads(io, log, session, control.as_ref()));
     if result.is_ok() {
@@ -720,6 +725,34 @@ fn profiles<P: Pad>(log: &SharedLog, session: &mut Session<P>, control: &dyn Con
             {
                 set_guide_led(log, session, key, guide.mode, guide.brightness);
             }
+        }
+    }
+}
+
+/// Show the Guide buttons that were held back for long enough. Needs no radio.
+pub(crate) fn expire_guides<P: Pad>(session: &mut Session<P>) {
+    let now = Instant::now();
+    for (wcid, gip) in (1u8..).zip(session.gip.iter_mut()) {
+        let Some(gip) = gip else { continue };
+        let changes = gip.expire_guide(now);
+        if !changes.is_empty()
+            && let Some(device) = session.pads.get_mut(&wcid)
+        {
+            let _ = device.emit(&changes);
+        }
+    }
+}
+
+/// Pass on which controllers asked for their next profile.
+fn next_profiles<P: Pad>(log: &SharedLog, session: &mut Session<P>, control: &mut dyn Control) {
+    for (wcid, gip) in (1u8..).zip(session.gip.iter_mut()) {
+        let Some(gip) = gip else { continue };
+        if gip.take_profile_wanted()
+            && gip.identity().is_some_and(|id| id.stable)
+            && let Some(connection) = session.control.connections.get(&wcid)
+        {
+            rec!(log, "ctl   wcid {wcid}: next profile");
+            control.next_profile(connection.key);
         }
     }
 }

@@ -25,6 +25,7 @@ use ruxone_controller::{
     RawSticks, SYN_REPORT,
 };
 
+use crate::guide::GuideTimer;
 use crate::layout::Registration;
 use crate::{
     EV_UINPUT, EVIOCGID, EVIOCRMFF, EVIOCSFF, READ, UI_BEGIN_FF_ERASE, UI_BEGIN_FF_UPLOAD,
@@ -172,6 +173,8 @@ struct Shaper {
     pad: Option<Gamepad>,
     /// Until then input waits for its settings.
     hold_until: Option<Instant>,
+    /// When Guide is no longer held back.
+    guide: GuideTimer,
     /// Events since the last report ended.
     pending: Vec<InputChange>,
     dropped: bool,
@@ -182,6 +185,7 @@ impl Shaper {
         Self {
             pad,
             hold_until: pad.map(|_| now + INPUT_HOLD),
+            guide: GuideTimer::default(),
             pending: Vec::new(),
             dropped: false,
         }
@@ -211,6 +215,7 @@ impl Shaper {
             return events;
         };
         let changes = pad.events(&events);
+        self.guide.follow(pad, Instant::now());
         if self.hold_until.is_some() {
             // Taken in, so that a button held while connecting is not lost.
             return Vec::new();
@@ -225,26 +230,37 @@ impl Shaper {
         };
         let mut changes = pad.set_tuning(profile.tuning).as_slice().to_vec();
         changes.extend_from_slice(pad.set_map(profile.map).as_slice());
+        changes.extend_from_slice(pad.set_profile_button(profile.profile_button).as_slice());
+        self.guide.follow(pad, Instant::now());
         if self.hold_until.take().is_some() {
             return pad.state().as_slice().to_vec();
         }
         changes
     }
 
-    /// The settings did not come in time: input flows without them.
+    /// The settings did not come in time: input flows without them. Or Guide
+    /// was held back for long enough.
     fn expire(&mut self, now: Instant) -> Vec<InputChange> {
-        match (&self.pad, self.hold_until) {
-            (Some(pad), Some(until)) if now >= until => {
+        let Some(pad) = &mut self.pad else {
+            return Vec::new();
+        };
+        match self.hold_until {
+            Some(until) if now >= until => {
                 self.hold_until = None;
                 pad.state().as_slice().to_vec()
             }
-            _ => Vec::new(),
+            Some(_) => Vec::new(),
+            None => self
+                .guide
+                .expire(pad, now)
+                .map_or_else(Vec::new, |changes| changes.as_slice().to_vec()),
         }
     }
 
-    /// For `poll`: until the hold ends, else forever.
+    /// For `poll`: until the hold ends or Guide is due, else forever.
     fn timeout_ms(&self, now: Instant) -> libc::c_int {
-        self.hold_until.map_or(-1, |until| {
+        let until = self.hold_until.or_else(|| self.guide.until());
+        until.map_or(-1, |until| {
             let left = until.saturating_duration_since(now).as_millis();
             libc::c_int::try_from(left).unwrap_or(0) + 1
         })
@@ -256,6 +272,8 @@ struct Shared {
     /// Settings to use, not taken by the thread yet.
     next: Option<Profile>,
     raw: Option<RawSticks>,
+    /// The controller asked for its next profile.
+    profile_wanted: bool,
 }
 
 fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
@@ -322,6 +340,12 @@ impl Mirror {
     /// be tuned.
     pub fn raw_sticks(&self) -> Option<RawSticks> {
         lock(&self.shared).raw
+    }
+
+    /// Whether the controller asked for its next profile since the last
+    /// call.
+    pub fn take_profile_wanted(&self) -> bool {
+        std::mem::take(&mut lock(&self.shared).profile_wanted)
     }
 
     /// Whether the copy has ended: its source went away or an error came.
@@ -422,8 +446,12 @@ impl Worker {
         Ok(())
     }
 
-    fn publish_raw(&self) {
-        lock(&self.shared).raw = self.shaper.pad.as_ref().and_then(Gamepad::raw_sticks);
+    fn publish_raw(&mut self) {
+        let pad = self.shaper.pad.as_mut();
+        let wanted = pad.is_some_and(Gamepad::take_profile_wanted);
+        let mut shared = lock(&self.shared);
+        shared.raw = self.shaper.pad.as_ref().and_then(Gamepad::raw_sticks);
+        shared.profile_wanted |= wanted;
     }
 
     fn input(&mut self) -> io::Result<()> {
@@ -602,6 +630,37 @@ mod tests {
             Fed::Send(vec![key(BTN_A, 1)])
         );
         assert_eq!(shaper.apply(profile()), [key(BTN_A, 0), key(BTN_B, 1)]);
+    }
+
+    #[test]
+    fn guide_and_a_button_ask_for_the_next_profile() {
+        let mut shaper = Shaper::new(Some(Gamepad::new(Features::default())), Instant::now());
+        let nothing = Fed::Send(Vec::new());
+        shaper.apply(Profile {
+            profile_button: ruxone_controller::remap::button("b"),
+            ..Profile::default()
+        });
+        assert_eq!(report(&mut shaper, &[key(BTN_MODE, 1)]), nothing);
+        assert_eq!(report(&mut shaper, &[key(BTN_B, 1)]), nothing);
+        assert!(shaper.pad.as_mut().unwrap().take_profile_wanted());
+        let up = [key(BTN_B, 0), key(BTN_MODE, 0)];
+        assert_eq!(report(&mut shaper, &up), nothing);
+        assert_eq!(shaper.timeout_ms(Instant::now()), -1);
+        // Guide alone reaches the game when it is let go, for a moment.
+        assert_eq!(report(&mut shaper, &[key(BTN_MODE, 1)]), nothing);
+        assert!((400..=501).contains(&shaper.timeout_ms(Instant::now())));
+        assert!(shaper.expire(Instant::now()).is_empty());
+        let tap = report(&mut shaper, &[key(BTN_MODE, 0)]);
+        assert_eq!(tap, Fed::Send(vec![key(BTN_MODE, 1)]));
+        assert!((0..=51).contains(&shaper.timeout_ms(Instant::now())));
+        let later = Instant::now() + Duration::from_millis(60);
+        assert_eq!(shaper.expire(later), [key(BTN_MODE, 0)]);
+        assert_eq!(shaper.timeout_ms(later), -1);
+        // Held, it is shown after a while.
+        assert_eq!(report(&mut shaper, &[key(BTN_MODE, 1)]), nothing);
+        let later = Instant::now() + Duration::from_millis(510);
+        assert_eq!(shaper.expire(later), [key(BTN_MODE, 1)]);
+        assert_eq!(shaper.timeout_ms(later), -1);
     }
 
     #[test]

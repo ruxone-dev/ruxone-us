@@ -149,6 +149,9 @@ pub trait Controller {
     /// Minor version 9.
     fn select_profile(&self, name: &str) -> zbus::Result<()>;
 
+    /// Minor version 19.
+    fn set_profile_button(&self, button: &str) -> zbus::Result<()>;
+
     /// Minor version 8.
     #[zbus(signal)]
     fn input_preview(
@@ -217,6 +220,10 @@ pub trait Controller {
     /// Minor version 9.
     #[zbus(property)]
     fn active_profile(&self) -> zbus::Result<String>;
+
+    /// Minor version 19.
+    #[zbus(property)]
+    fn profile_button(&self) -> zbus::Result<String>;
 
     /// Minor version 15.
     #[zbus(property)]

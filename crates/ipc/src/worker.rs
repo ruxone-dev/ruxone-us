@@ -54,6 +54,11 @@ impl Worker {
         Ok(Self(sender))
     }
 
+    /// Do `job` in its turn; nobody waits for it.
+    pub fn send(&self, job: impl FnOnce() + Send + 'static) {
+        let _ = self.0.send(Box::new(job));
+    }
+
     /// The result of `job`; `None` if it did not end.
     pub async fn run<T: Send + 'static>(
         &self,

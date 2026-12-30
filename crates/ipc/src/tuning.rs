@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! ruxone controller tuning v2
-//! <32 hex digits>\t[active=<n>] [guide-mode=<m> guide-brightness=<b>]\tname=Default <pairs>\tname=<name> <pairs> ...
+//! <32 hex digits>\t[active=<n>] [guide-mode=<m> guide-brightness=<b>] [profile-button=<button>]\tname=Default <pairs>\tname=<name> <pairs> ...
 //! ```
 //!
 //! A profile's pairs are tuning keys ([`KEYS`]) and button map entries
@@ -20,7 +20,7 @@ use std::io;
 use std::path::Path;
 
 use ruxone_controller::ButtonMap;
-use ruxone_controller::remap::BUTTONS;
+use ruxone_controller::remap::{BUTTONS, OFF, button};
 use ruxone_controller::tuning::{Curve, GuideLight, Profile, StickTuning, TriggerTuning, Tuning};
 
 use crate::kept::{Entries, Format, Kept, MAX_CONTROLLERS};
@@ -199,6 +199,9 @@ pub const DEFAULT_PROFILE: &str = "Default";
 pub const MAX_PROFILES: usize = 8;
 /// Prefix of a button map key in the file: `map-<button>=<button or off>`.
 const MAP_PREFIX: &str = "map-";
+/// The controller's key for the profile button in the file.
+const PROFILE_BUTTON: &str = "profile-button";
+const GUIDE: &str = "guide";
 
 /// One named set of tuning and button map.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -227,6 +230,9 @@ pub struct Settings {
     pub profiles: Vec<NamedProfile>,
     pub active: usize,
     pub guide: Option<GuideLight>,
+    /// The button that selects the next profile while Guide is held, an
+    /// index of [`BUTTONS`].
+    pub profile_button: Option<usize>,
 }
 
 impl Default for Settings {
@@ -235,6 +241,7 @@ impl Default for Settings {
             profiles: vec![NamedProfile::new(DEFAULT_PROFILE)],
             active: 0,
             guide: None,
+            profile_button: None,
         }
     }
 }
@@ -254,6 +261,9 @@ impl Settings {
         Profile {
             tuning: active.tuning,
             map: active.map,
+            // With one profile there is nothing to change to, so Guide is
+            // not held back either.
+            profile_button: self.profile_button.filter(|_| self.profiles.len() > 1),
             guide: self.guide,
         }
     }
@@ -276,7 +286,7 @@ impl Settings {
     }
 
     /// Write `profile`'s tuning and map into the active profile and its
-    /// light into the settings.
+    /// light into the settings. The profile button stays.
     pub fn set_applied(&mut self, profile: Profile) {
         if let Some(active) = self.profiles.get_mut(self.active) {
             active.tuning = profile.tuning;
@@ -329,6 +339,32 @@ impl Settings {
 
     pub fn select(&mut self, name: &str) -> Result<(), String> {
         self.active = self.find(name)?;
+        Ok(())
+    }
+
+    /// Make the next profile active, after the last one the first.
+    pub fn select_next(&mut self) -> Result<(), String> {
+        if self.profiles.len() < 2 {
+            return Err("there is only one profile".into());
+        }
+        self.active = (self.active + 1) % self.profiles.len();
+        Ok(())
+    }
+
+    /// The name of the profile button, or [`OFF`].
+    pub fn profile_button_name(&self) -> &'static str {
+        self.profile_button
+            .and_then(|index| BUTTONS.get(index))
+            .map_or(OFF, |(name, _)| name)
+    }
+
+    /// Set the profile button from its name or [`OFF`].
+    pub fn set_profile_button(&mut self, name: &str) -> Result<(), String> {
+        self.profile_button = match name {
+            OFF => None,
+            GUIDE => return Err("guide is held with the profile button".into()),
+            _ => Some(button(name).ok_or_else(|| format!("unknown button {name}"))?),
+        };
         Ok(())
     }
 
@@ -442,12 +478,14 @@ fn parse_profile(text: &str) -> Option<NamedProfile> {
 fn parse_line(text: &str) -> Option<Settings> {
     let mut fields = text.split('\t');
     let (mut active, mut mode, mut brightness) = (0, None, None);
+    let mut rest = Settings::default();
     for pair in fields.next()?.split(' ').filter(|p| !p.is_empty()) {
         let (key, value) = pair.split_once('=')?;
         match key {
             "active" => active = value.parse().ok()?,
             GUIDE_MODE => mode = Some(value.parse().ok()?),
             GUIDE_BRIGHTNESS => brightness = Some(value.parse().ok()?),
+            PROFILE_BUTTON => rest.set_profile_button(value).ok()?,
             _ => return None,
         }
     }
@@ -455,6 +493,7 @@ fn parse_line(text: &str) -> Option<Settings> {
         profiles: fields.map(parse_profile).collect::<Option<_>>()?,
         active,
         guide: guide(mode, brightness)?,
+        ..rest
     };
     settings.check().ok()?;
     Some(settings)
@@ -476,6 +515,12 @@ fn line(settings: &Settings) -> String {
     if let Some(guide) = settings.guide {
         head.push(format!("{GUIDE_MODE}={}", guide.mode));
         head.push(format!("{GUIDE_BRIGHTNESS}={}", guide.brightness));
+    }
+    if settings.profile_button.is_some() {
+        head.push(format!(
+            "{PROFILE_BUTTON}={}",
+            settings.profile_button_name()
+        ));
     }
     let mut fields = vec![head.join(" ")];
     for p in &settings.profiles {
@@ -691,6 +736,33 @@ mod tests {
         assert_eq!(parse_line_v1("left-inner=80"), None);
         assert_eq!(parse_line_v1("guide-mode=9 guide-brightness=1"), None);
         assert_eq!(parse_line_v1(""), Some(Settings::default()));
+    }
+
+    #[test]
+    fn profile_button() {
+        let mut s = Settings::default();
+        assert_eq!(s.profile_button_name(), OFF);
+        assert!(s.set_profile_button("guide").is_err());
+        assert!(s.set_profile_button("start").is_err());
+        assert_eq!(s, Settings::default());
+        s.set_profile_button("view")
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(line(&s), "profile-button=view\tname=Default");
+        assert_eq!(parse_line(&line(&s)), Some(s.clone()));
+        assert_eq!(parse_line("profile-button=guide\tname=Default"), None);
+        // Nothing to change to yet, so games get Guide at once.
+        assert_eq!(s.applied().profile_button, None);
+        assert!(s.select_next().is_err());
+        s.add("Two").unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(s.applied().profile_button, button("view"));
+        for name in ["Two", DEFAULT_PROFILE] {
+            s.select_next().unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(s.active_name(), name);
+        }
+        s.set_applied(Profile::default());
+        assert_eq!(s.profile_button_name(), "view", "not part of a profile");
+        s.set_profile_button(OFF).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(line(&s), "\tname=Default\tname=Two");
     }
 
     #[test]

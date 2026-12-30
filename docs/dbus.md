@@ -65,7 +65,7 @@ Drivers differ in what they support, and a kernel driver may be at an early stag
 | `idle-power-off` | Since minor version 13: `SetIdlePowerOff`. Without it, the driver cannot do it (`IdlePowerOff` is 0), or the time was chosen on the command line (`IdlePowerOff` shows it, also 0 for never) and cannot be changed. |
 | `names` | `Rename` |
 | `tuning` | `Tuning`, `SetTuning`, `ResetTuning` |
-| `profiles` | `Profiles`, `ActiveProfile`, `AddProfile`, `RemoveProfile`, `RenameProfile`, `SelectProfile` |
+| `profiles` | `Profiles`, `ActiveProfile`, `AddProfile`, `RemoveProfile`, `RenameProfile`, `SelectProfile`; since minor version 19 `ProfileButton`, `SetProfileButton` |
 | `button-map` | `ButtonMap`, `SetButtonMap`, `ResetButtonMap` |
 | `preview` | `PreviewInput`, `InputPreview` |
 | `firmware-install` | Since minor version 12: `InstallFirmware` |
@@ -149,6 +149,7 @@ Without a bus connection (`--bus none`, or none could be made), `ruxone-usd` kee
 | `ButtonMap` | `a{ss}` | Since minor version 9. The buttons of the active profile that do not send their own key: button name to button name or `off` (see [Profiles and button map](#profiles-and-button-map)). Empty when every button sends its own key, while there is no stable `Id`, and when the driver keeps no tuning. |
 | `Profiles` | `as` | Since minor version 9. The profile names of this controller, `Default` first. `["Default"]` while there is no stable `Id`; empty when the driver keeps no tuning. |
 | `ActiveProfile` | `s` | Since minor version 9. The name of the profile in use. Empty when the driver keeps no tuning. |
+| `ProfileButton` | `s` | Since minor version 19. The button that selects the next profile while Guide is held (see [Changing the profile from the controller](#changing-the-profile-from-the-controller)), a name of the [button map](#profiles-and-button-map), or `off` (default). It belongs to the controller, not to a profile. `off` while there is no stable `Id`; empty when the driver keeps no tuning. |
 
 | Method | Effect | polkit action |
 | --- | --- | --- |
@@ -168,6 +169,7 @@ Without a bus connection (`--bus none`, or none could be made), `ruxone-usd` kee
 | `RemoveProfile(s name)` | Since minor version 9. Remove a profile. `Default` cannot be removed. When the removed one was active, `Default` becomes active. Fails with `InvalidArgs` for an unknown name, and like `SetButtonMap`. | `org.ruxone.tune` |
 | `RenameProfile(s name, s new_name)` | Since minor version 9. Rename a profile other than `Default`, with the rules of `AddProfile`. | `org.ruxone.tune` |
 | `SelectProfile(s name)` | Since minor version 9. Make a profile active. Its tuning and button map apply at once, also while a game runs: keys whose button moved are released, so none stays stuck. The choice is kept across reconnect, daemon restart and resume. Fails like `RemoveProfile`. | `org.ruxone.tune` |
+| `SetProfileButton(s button)` | Since minor version 19. Change `ProfileButton`: a button name other than `guide`, or `off`. Fails with `InvalidArgs` for another name, and like `SetButtonMap`. | `org.ruxone.tune` |
 | `PreviewInput(u seconds)` | Since minor version 8. Send `InputPreview` to the caller for `seconds` (1 to 10), so a settings app can draw the untuned sticks. Call it again before the time runs out to go on; `0` stops at once. Fails with `NotReady` unless `connected`, and with `NotSupported` when the driver keeps no tuning. | `org.ruxone.tune` |
 
 | Signal | Meaning |
@@ -213,6 +215,19 @@ The button map works on the keys the input device sends (`ruxone-usd`: gamepads 
 
 The D-pad directions are remapped like buttons and still come out as the hat; a button mapped to `up` moves the hat. Sticks and triggers are not remapped. When a profile switch moves a held key, its release comes before the new press in the same report. The input device keeps the keys it had before remapping existed, so games that recognise the controller see no change in its layout. A button mapped to a key its controller does not have (`share` on an Xbox One, a paddle on a controller without paddles) sends its own key. An Elite Series 2 that uses one of its own stored profiles maps its paddles itself and does not report them (see the input notes); the driver's map then sees the buttons the controller sends.
 
+### Changing the profile from the controller
+
+Since minor version 19. With `ProfileButton` set and at least two profiles, holding Guide and pressing that button selects the next profile, after the last one the first. Pressing it again with Guide still held goes on to the one after. `ActiveProfile` changes as with `SelectProfile`, and both triggers rumble for a moment, where the driver can do that. No authorization is asked: whoever holds the controller may change its profile. Both buttons are meant as pressed, before the button map.
+
+Games and Steam act on Guide themselves, so the service holds Guide back until it is clear what it is for:
+
+- With the profile button, games see neither of the two.
+- With any other button, or held for half a second, games get Guide from then on, before that button. The profile button still works, but games have seen Guide.
+- Pressed and let go alone, games get it when it is let go, as a press of about 50 ms.
+- With the profile button held first, games get both as usual.
+
+With `off`, or with one profile only, Guide is not held back.
+
 ### Where settings are kept
 
 Names, tuning with profiles and the Guide light, `TriggerRumble` and `Chatpad` are in one file each in the service's state directory, by stable `Id`. Since minor version 17 several services can share that directory without losing each other's changes:
@@ -223,7 +238,7 @@ Names, tuning with profiles and the Guide light, `TriggerRumble` and `Chatpad` a
 
 A service older than that must not run beside another one on the same directory: it writes its files from memory. `ruxone-usd` and `ruxoned` never run at the same time.
 
-A service ignores all settings of a controller that has a key it does not know, and drops them with its next change. So after going back to a service older than minor version 18, the tuning, profiles and Guide light of a controller with a curve strength other than 100 % are gone, and with one older than 19 those of a controller with swapped sticks. Set both back to the default in every profile first to keep them.
+A service ignores all settings of a controller that has a key it does not know, and drops them with its next change. So after going back to a service older than minor version 18, the tuning, profiles and Guide light of a controller with a curve strength other than 100 % are gone, and with one older than 19 those of a controller with swapped sticks or a profile button. Set them back to the default first, the tuning in every profile, to keep the rest.
 
 ## `org.ruxone.Manager1.Headset`
 

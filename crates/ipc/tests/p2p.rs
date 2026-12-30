@@ -1058,6 +1058,47 @@ fn tuning_is_kept_per_controller_and_reset() {
     assert!(tuning_value(&pad, "guide-mode").is_none());
 }
 
+#[test]
+fn a_controller_changes_its_own_profile() {
+    let (server, client) = start();
+    let handle = server.handle();
+    publish_pad(&server, &client, &identified(7, true));
+    let pad = controller_proxy(&client, 7);
+    assert_eq!(pad.profile_button().unwrap(), "off");
+    for bad in ["guide", "start", ""] {
+        let e = pad.set_profile_button(bad).unwrap_err();
+        assert_eq!(error_name(&e), "org.freedesktop.DBus.Error.InvalidArgs");
+    }
+    pad.set_profile_button("view").unwrap();
+    assert_eq!(pad.profile_button().unwrap(), "view");
+    pad.add_profile("Racing").unwrap();
+    // It stays with the controller, whatever its profiles do.
+    pad.reset_tuning().unwrap();
+    for name in ["Racing", "Default"] {
+        handle.next_profile(7);
+        eventually(name, || pad.active_profile().unwrap() == name);
+        // The person feels it.
+        assert_eq!(
+            next_command(&handle),
+            Command::RumbleTriggers {
+                controller: 7,
+                left: 40,
+                right: 40,
+                milliseconds: 150,
+            }
+        );
+    }
+    assert_eq!(pad.profile_button().unwrap(), "view");
+    // One without a stable ID, or that has left, has no profiles.
+    publish_pad(&server, &client, &identified(8, false));
+    handle.next_profile(8);
+    handle.next_profile(7);
+    let pad = controller_proxy(&client, 8);
+    assert_eq!(pad.active_profile().unwrap(), "Default");
+    assert_eq!(pad.profile_button().unwrap(), "off");
+    assert!(handle.try_command().is_none());
+}
+
 /// The next light the driver is told to show, as (mode, brightness).
 fn next_light(handle: &Handle) -> (u8, u8) {
     match next_command(handle) {
@@ -1899,6 +1940,11 @@ fn check_features(tokens: &[&str], settings: bool, expected: &[&str]) {
             "profile",
             listed(features::PROFILES),
             pad.select_profile("Default"),
+        ),
+        (
+            "profile button",
+            listed(features::PROFILES),
+            pad.set_profile_button("off"),
         ),
         ("map", listed(features::BUTTON_MAP), pad.reset_button_map()),
         ("preview", listed(features::PREVIEW), pad.preview_input(1)),

@@ -19,11 +19,13 @@
 
 use ruxone_protocol::{GUID_LENGTH, ParseError};
 
+mod chord;
 mod idle;
 mod instrument;
 pub mod remap;
 mod rumble;
 mod stick;
+pub use chord::GuideWait;
 pub use remap::ButtonMap;
 pub mod tuning;
 pub use tuning::{GuideLight, Profile, Tuning};
@@ -507,6 +509,8 @@ pub struct Gamepad {
     tuning: Tuning,
     /// Applied to the buttons of a gamepad.
     map: ButtonMap,
+    /// Guide and another button change the profile.
+    chord: chord::Chord,
     /// Keys the input device holds after the map (bit per
     /// [`remap::BUTTONS`] index); `last` keeps the buttons as pressed.
     out: u32,
@@ -536,6 +540,7 @@ impl Gamepad {
             last: [0; SLOTS],
             tuning: Tuning::DEFAULT,
             map: ButtonMap::IDENTITY,
+            chord: chord::Chord::NONE,
             out: 0,
             raw: RawSticks {
                 left_x: 0,
@@ -597,6 +602,46 @@ impl Gamepad {
         changes
     }
 
+    /// Start with this profile button (a gamepad only), before any report.
+    pub fn with_profile_button(mut self, button: Option<usize>) -> Self {
+        if self.tunable() {
+            self.chord.set_button(button);
+        }
+        self
+    }
+
+    /// Pressed while Guide is held, `button` (an index of
+    /// [`remap::BUTTONS`]) asks for another profile from now on; `None`: no
+    /// button does. The returned changes are what is shown now that was
+    /// held back.
+    pub fn set_profile_button(&mut self, button: Option<usize>) -> Changes {
+        let mut changes = Changes::new();
+        if self.tunable() {
+            self.chord.set_button(button);
+            self.emit_keys(&mut changes);
+        }
+        changes
+    }
+
+    /// Whether the next profile was asked for since the last call.
+    pub fn take_profile_wanted(&mut self) -> bool {
+        self.chord.take_wanted()
+    }
+
+    /// Whether Guide is held back: after [`GuideWait::time`] without another
+    /// answer from here, call [`Self::guide_due`].
+    pub const fn guide_wait(&self) -> Option<GuideWait> {
+        self.chord.wait()
+    }
+
+    /// The time of [`Self::guide_wait`] is over.
+    pub fn guide_due(&mut self) -> Changes {
+        let mut changes = Changes::new();
+        self.chord.due();
+        self.emit_keys(&mut changes);
+        changes
+    }
+
     /// Where the pressed state of button `index` ([`remap::BUTTONS`]) is
     /// kept in `last`.
     fn button_slot(index: usize) -> usize {
@@ -641,9 +686,24 @@ impl Gamepad {
                 pressed |= 1 << index;
             }
         }
-        let out = self.map.apply(pressed, self.available());
+        let waited = self.chord.wait() == Some(GuideWait::Press);
+        let pressed = self.chord.shown(pressed);
+        let available = self.available();
+        // Held back until another button came: Guide was first all the same,
+        // and a program that reads event by event has to see it so.
+        let guide = pressed & (1 << chord::GUIDE);
+        let first = if waited {
+            self.map.apply(guide, available)
+        } else {
+            0
+        };
+        let all = 0..remap::BUTTONS.len();
+        let order = (all.clone().filter(move |&i| first & (1 << i) != 0))
+            .chain(all.filter(move |&i| first & (1 << i) == 0));
+        let out = self.map.apply(pressed, available);
         for down in [false, true] {
-            for (index, &(_, code)) in remap::BUTTONS.iter().enumerate() {
+            for index in order.clone() {
+                let code = remap::BUTTONS[index].1;
                 let bit = 1 << index;
                 if code == remap::DPAD || (out ^ self.out) & bit == 0 || (out & bit != 0) != down {
                     continue;
@@ -711,6 +771,7 @@ impl Gamepad {
         for index in 0..remap::BUTTONS.len() {
             self.hold(Self::button_slot(index), false);
         }
+        self.chord.reset();
         self.emit_keys(&mut changes);
         self.raw = RawSticks::default();
         for axis in AXES {
@@ -1453,6 +1514,62 @@ mod tests {
         assert!(pad.events(&[event(EV_ABS, ABS_PROFILE, 1)]).is_empty());
         let mut stick = Gamepad::stick(ArcadeStick::default());
         assert!(stick.events(&[event(EV_KEY, BTN_A, 1)]).is_empty());
+    }
+
+    #[test]
+    fn guide_and_the_profile_button() {
+        let view = remap::button("view");
+        let mut map = ButtonMap::default();
+        assert!(map.set_by_name("guide", "a"));
+        assert!(map.set_by_name("view", "b"));
+        let mut pad = Gamepad::new(XBOX_ONE).with_map(map);
+        assert!(pad.set_profile_button(view).is_empty());
+        let guide = |pad: &mut Gamepad, down| pad.virtual_key(&[down, VIRTUAL_KEY_GUIDE]).unwrap();
+        // It is the buttons under the thumb that count, not the map.
+        assert!(guide(&mut pad, 1).is_empty());
+        assert_eq!(pad.guide_wait(), Some(GuideWait::Press));
+        let c = pad.input(&report(1 << 3, 0, 0, [0; 4], false)).unwrap();
+        assert_eq!((find(&c, BTN_B), find(&c, BTN_A)), (None, None));
+        assert!(pad.take_profile_wanted());
+        let c = pad.input(&report(0, 0, 0, [0; 4], false)).unwrap();
+        assert!(c.is_empty() && guide(&mut pad, 0).is_empty());
+        // Guide alone goes through the map, a moment later.
+        assert!(guide(&mut pad, 1).is_empty());
+        assert_eq!(find(&guide(&mut pad, 0), BTN_A), Some(1));
+        assert_eq!(pad.guide_wait(), Some(GuideWait::Release));
+        assert_eq!(find(&pad.guide_due(), BTN_A), Some(0));
+        assert!(pad.guide_due().is_empty());
+        // With another button it comes before that one, wherever it is in the
+        // table.
+        assert!(guide(&mut pad, 1).is_empty());
+        let c = pad.input(&report(1 << 7, 0, 0, [0; 4], false)).unwrap();
+        let pressed = |c: &Changes| -> Vec<u16> {
+            let keys = c.as_slice().iter().filter(|c| c.kind == EV_KEY);
+            keys.map(|c| c.code).collect()
+        };
+        assert_eq!(pressed(&c), [BTN_A, BTN_Y]);
+        pad.release();
+        pad.set_map(ButtonMap::default());
+        assert!(guide(&mut pad, 1).is_empty());
+        let c = pad.input(&report(1 << 4, 0, 0, [0; 4], false)).unwrap();
+        assert_eq!(pressed(&c), [BTN_MODE, BTN_A]);
+        pad.release();
+        // Also as itself, when it is mapped to a key this gamepad lacks.
+        let mut map = ButtonMap::default();
+        assert!(map.set_by_name("guide", "share"));
+        pad.set_map(map);
+        assert!(guide(&mut pad, 1).is_empty());
+        let c = pad.input(&report(1 << 4, 0, 0, [0; 4], false)).unwrap();
+        assert_eq!(pressed(&c), [BTN_MODE, BTN_A]);
+        pad.release();
+        // One that leaves with Guide held shows no press.
+        assert!(guide(&mut pad, 1).is_empty());
+        assert_eq!(find(&pad.release(), BTN_A), None);
+        // Other devices have no profiles.
+        let stick = Gamepad::stick(ArcadeStick::default());
+        let mut stick = stick.with_profile_button(view);
+        assert!(stick.set_profile_button(view).is_empty());
+        assert_eq!(find(&guide(&mut stick, 1), BTN_MODE), Some(1));
     }
 
     #[test]
