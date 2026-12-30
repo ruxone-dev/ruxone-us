@@ -1,7 +1,7 @@
 [package]
 name = "ruxone-pads"
 description = "Tuning service for Xbox controllers that another kernel driver runs"
-version = "0.2.2"
+version = "0.3.0"
 edition.workspace = true
 license.workspace = true
 

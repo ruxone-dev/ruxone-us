@@ -10,7 +10,7 @@
 
 ## Tuning
 
-Over D-Bus (`SetTuning`, `ResetTuning`; [keys](dbus.md#tuning)) each controller can have its own stick deadzones (inner and outer), response curve and its strength, inverted Y, trigger range and rumble strength. The daemon applies them before the input device, so they work without an app running. They are kept per controller in `/var/lib/ruxone-us/controller-tuning`, as is the Guide light chosen with `SetGuideLed`, and both come back when the controller reconnects, also after resume (tuning after resume is hardware-unverified). The defaults change nothing. Deadzones, a response curve, inverted Y, trigger range, rumble strength and the kept Guide light were checked on hardware, a curve only at full strength ([compatibility](hardware-results.md#controller-power-and-status)).
+Over D-Bus (`SetTuning`, `ResetTuning`; [keys](dbus.md#tuning)) each controller can have its own stick deadzones (inner and outer), response curve and its strength, inverted Y, trigger range and rumble strength. The daemon applies them before the input device, so they work without an app running. They are kept per controller in `/var/lib/ruxone-us/controller-tuning`, as is the Guide light chosen with `SetGuideLed`, and both come back when the controller reconnects, also after resume (after a sleep a test found the stored deadzone set again and the light was right; whether the stick then used the deadzone was not measured). The defaults change nothing. Deadzones, a response curve, inverted Y, trigger range, rumble strength and the kept Guide light were checked on hardware, the strength of a curve at 0, 50 and 100 % ([compatibility](hardware-results.md#controller-power-and-status)).
 
 ## Profiles and button remapping
 
