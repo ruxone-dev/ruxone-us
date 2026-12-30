@@ -25,8 +25,8 @@ use ruxone_ipc::trigger_rumble::TriggerRumble;
 use ruxone_ipc::tuning::TuningStore;
 use ruxone_ipc::wake::WakeSetting;
 use ruxone_ipc::{
-    Command, ControllerInfo, ControllerState, HeadsetInfo, IdInfo, ReceiverInfo, ReceiverState,
-    Snapshot, controller_path, features,
+    Command, ControllerInfo, ControllerState, HeadsetInfo, IdInfo, Origin, ReceiverInfo,
+    ReceiverState, Role, Snapshot, controller_path, features,
 };
 use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
@@ -245,6 +245,7 @@ fn controller(key: u64, state: ControllerState) -> ControllerInfo {
         paired: false,
         input_device: String::new(),
         battery: None,
+        origin: None,
     }
 }
 
@@ -2262,6 +2263,183 @@ fn a_controller_says_what_it_is_and_can() {
     let manager = ManagerProxyBlocking::new(&client).unwrap();
     let all = manager.features().unwrap();
     assert!(all.contains(&"pairing".into()) && all.contains(&"wake".into()));
+}
+
+/// The service of other drivers' controllers: its own tree, no receiver, and
+/// each controller offers what it can.
+#[test]
+fn controllers_without_a_receiver() {
+    let (a, b) = UnixStream::pair().unwrap();
+    let guid = zbus::Guid::generate();
+    let tokens = [
+        features::INPUT,
+        features::RUMBLE,
+        features::RUMBLE_STRENGTH,
+        features::SERIAL,
+    ];
+    let server = std::thread::spawn(move || {
+        let config = Config {
+            backend: "ruxone-pads".into(),
+            backend_version: "0.1.0".into(),
+            supported_products: Vec::new(),
+            names: NameStore::in_memory(),
+            controller_wake: None,
+            idle_power_off: None,
+            trigger_rumble: None,
+            chatpads: None,
+            tuning: Some(TuningStore::in_memory()),
+            firmware: None,
+        };
+        let offers = KernelFeatures {
+            tokens: tokens.iter().map(|t| (*t).to_owned()).collect(),
+            lights: None,
+        };
+        let builder = Builder::async_io_unix_stream(a).server(guid).unwrap().p2p();
+        Server::serve_pads(builder, config, Authorization::Open, false, offers).unwrap()
+    });
+    let client = Builder::async_io_unix_stream(b)
+        .p2p()
+        .method_timeout(WAIT)
+        .build()
+        .unwrap();
+    let server = server.join().unwrap();
+    let signals = signals(&client);
+    let manager = ManagerProxyBlocking::builder(&client)
+        .path(Role::Pads.root())
+        .unwrap()
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .unwrap();
+    assert!(manager.receivers().unwrap().is_empty());
+    assert!(manager.controllers().unwrap().is_empty());
+    // The root itself is not among its objects.
+    let objects = || -> Vec<String> {
+        let objects = zbus::blocking::fdo::ObjectManagerProxy::builder(&client)
+            .destination("org.ruxone.Pads1")
+            .unwrap()
+            .path(Role::Pads.root())
+            .unwrap()
+            .build()
+            .unwrap()
+            .get_managed_objects()
+            .unwrap();
+        objects.keys().map(|path| path.to_string()).collect()
+    };
+    assert!(objects().iter().all(|path| path == Role::Pads.root()));
+
+    let origin = |features: &[&'static str]| {
+        Some(Origin {
+            connection: ruxone_ipc::connection::CABLE,
+            driver: "xpad",
+            features: features.to_vec(),
+        })
+    };
+    let all = [
+        "input",
+        "rumble",
+        "rumble-strength",
+        "serial",
+        "names",
+        "tuning",
+        "profiles",
+        "button-map",
+        "preview",
+    ];
+    let mut tuned = identified(1, true);
+    tuned.origin = origin(&all);
+    let mut plain = identified(2, true);
+    plain.id = Some(IdInfo {
+        hex: "cd".repeat(16),
+        stable: true,
+    });
+    plain.origin = origin(&["input", "names"]);
+    let handle = server.handle();
+    let mut snapshot = Snapshot {
+        controllers: vec![tuned, plain],
+        ..Snapshot::default()
+    };
+    handle.publish(snapshot.clone());
+    let paths = [
+        "/org/ruxone/Pads1/controller1",
+        "/org/ruxone/Pads1/controller2",
+    ];
+    eventually("both controllers", || {
+        let listed = manager.controllers().unwrap();
+        listed.iter().map(|p| p.as_str()).eq(paths)
+    });
+    let wait_change = |name: &str, path: &str| {
+        let start = Instant::now();
+        while start.elapsed() < WAIT {
+            let Ok(message) = signals.recv_timeout(WAIT) else {
+                break;
+            };
+            let header = message.header();
+            if header.member().is_some_and(|m| m == "PropertiesChanged") {
+                let (_, values, _): (String, HashMap<String, OwnedValue>, Vec<String>) =
+                    message.body().deserialize().unwrap();
+                if values.contains_key(name) && header.path().unwrap().as_str() == path {
+                    return;
+                }
+            }
+        }
+        panic!("no change of {name} at {path}");
+    };
+    wait_change("Controllers", "/org/ruxone/Pads1");
+    let pad = |path: &'static str| {
+        ControllerProxyBlocking::builder(&client)
+            .path(path)
+            .unwrap()
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .unwrap()
+    };
+    let (tuned, plain) = (pad(paths[0]), pad(paths[1]));
+    for pad in [&tuned, &plain] {
+        assert_eq!(pad.receiver().unwrap().as_str(), "/");
+        assert_eq!(pad.connection().unwrap(), "cable");
+        assert_eq!(pad.driver().unwrap(), "xpad");
+    }
+    assert_eq!(tuned.features().unwrap(), all);
+    assert_eq!(plain.features().unwrap(), ["input", "names"]);
+
+    // One works without any receiver being ready, the other refuses.
+    let setting = || HashMap::from([("left-inner", Value::U8(20))]);
+    tuned.set_tuning(setting()).unwrap();
+    assert_eq!(percent(&tuned, "left-inner"), 20);
+    tuned.test_rumble().unwrap();
+    assert_eq!(next_command(&handle), Command::TestRumble { controller: 1 });
+    tuned.identify().unwrap();
+    assert_eq!(next_command(&handle), Command::TestRumble { controller: 1 });
+    tuned.preview_input(1).unwrap();
+    let refused = |result: zbus::Result<()>| {
+        let name = result.map_err(|e| error_name(&e)).unwrap_err();
+        assert_eq!(name, "org.ruxone.Manager1.Error.NotSupported");
+    };
+    refused(plain.set_tuning(setting()));
+    refused(plain.reset_tuning());
+    refused(plain.set_button_map(HashMap::from([("a", "b")])));
+    refused(plain.add_profile("Race"));
+    refused(plain.test_rumble());
+    refused(plain.identify());
+    refused(plain.preview_input(1));
+    refused(tuned.disconnect());
+    refused(tuned.set_guide_led(1, 10));
+    assert!(plain.tuning().unwrap().is_empty() && plain.profiles().unwrap().is_empty());
+    plain.rename("Couch").unwrap();
+    assert_eq!(plain.name().unwrap(), "Couch");
+
+    // It can do more later, for example once /dev/uinput is there.
+    snapshot.controllers[1].origin = origin(&all);
+    handle.publish(snapshot.clone());
+    wait_change("Features", paths[1]);
+    wait_change("Profiles", paths[1]);
+    plain.set_tuning(setting()).unwrap();
+
+    snapshot.controllers.remove(0);
+    handle.publish(snapshot);
+    eventually("the first one to go", || {
+        manager.controllers().unwrap().len() == 1 && !objects().iter().any(|path| path == paths[0])
+    });
 }
 
 /// A signal that fails on another receiver does not lose the news about a

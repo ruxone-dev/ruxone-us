@@ -379,6 +379,7 @@ impl Node {
             paired: module.features.contains("pairing") && read(&dir, "paired") == "1",
             input_device,
             battery: module.features.contains("battery").then(|| battery(&dir)),
+            origin: None,
         })
     }
 }

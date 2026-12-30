@@ -319,6 +319,14 @@ impl Settings {
         Ok(())
     }
 
+    /// Whether any profile, active or not, changes input or rumble. The
+    /// Guide light does neither.
+    pub fn shapes_input(&self) -> bool {
+        self.profiles
+            .iter()
+            .any(|p| !p.tuning.is_default() || !p.map.is_identity())
+    }
+
     /// Whether everything is in range: names, tuning, light, active.
     fn check(&self) -> Result<(), String> {
         match self.profiles.first() {
