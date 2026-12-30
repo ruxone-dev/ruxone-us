@@ -321,6 +321,14 @@ def exercise(root, name, reduced):
     (parked / "rumble_strength").write_text("100")
     (parked / "serial_state").chmod(0o644)
     (parked / "serial_state").write_text("pending")
+    # Meanwhile it was with another service, which changed its settings.
+    for file, before, after in (("controller-names", "Blue", "Green"),
+                                ("controller-tuning", "guide-mode=3", "guide-mode=2")):
+        text = (root / "state" / file).read_text()
+        assert before in text
+        (root / "state/changed").write_text(text.replace(before, after))
+        (root / "state/changed").rename(root / "state" / file)
+    assert (root / "state/settings.lock").stat().st_size == 0
     parked.rename(pad)
     wait(lambda: len(get(RX, "Controllers")) == 5)
     new = next(p for p in get(RX, "Controllers") if get(p, "Slot") == 1)
@@ -333,8 +341,8 @@ def exercise(root, name, reduced):
     assert (pad / "chatpad").read_text() == "0"
     (pad / "serial_state").write_text("known")
     types("1")
-    wait(lambda: get(new, "Name") == "Blue" and get(new, "Id") == expected)
-    wait(lambda: (led / "mode").read_text() == "slow-blink" and (pad / "trigger_rumble").read_text() == "1")
+    wait(lambda: get(new, "Name") == "Green" and get(new, "Id") == expected)
+    wait(lambda: (led / "mode").read_text() == "fast-blink" and (pad / "trigger_rumble").read_text() == "1")
     strength(70)
     assert get(new, "ActiveProfile") == "Race" and get(new, "ButtonMap") == {"a": "b", "up": "off"}
     call(new, "RemoveProfile", "s", "Race")
@@ -345,6 +353,21 @@ def exercise(root, name, reduced):
     wait(lambda: (led / "mode").read_text() == "solid")
     call(new, "SetTuning", "a{sv}", "1", "rumble", "y", "30")
     strength(30)
+    # Its serial number can be known at once: the light that another service
+    # kept meanwhile is there from the start, as it is set only once.
+    pad.rename(parked)
+    wait(lambda: new not in get(RX, "Controllers"))
+    (parked / led.name / "mode").write_text("solid")
+    kept = root / "state/controller-tuning"
+    before = f"{expected}\t\tname=Default"
+    assert before in kept.read_text()
+    (root / "state/changed").write_text(kept.read_text().replace(
+        before, f"{expected}\tguide-mode=2 guide-brightness=9\tname=Default"))
+    (root / "state/changed").rename(kept)
+    parked.rename(pad)
+    wait(lambda: len(get(RX, "Controllers")) == 5)
+    wait(lambda: (led / "mode").read_text() == "fast-blink")
+    new = next(p for p in get(RX, "Controllers") if get(p, "Slot") == 1)
     # A different controller reusing the slot must not inherit saved settings.
     pad.rename(parked)
     wait(lambda: new not in get(RX, "Controllers"))
@@ -356,7 +379,7 @@ def exercise(root, name, reduced):
     wait(lambda: len(get(RX, "Controllers")) == 5)
     other = next(p for p in get(RX, "Controllers") if get(p, "Slot") == 1)
     assert get(other, "IdStable") and get(other, "Id") != expected
-    assert get(other, "Name") != "Blue" and get(other, "TriggerRumble") == "off"
+    assert not get(other, "Name") and get(other, "TriggerRumble") == "off"
     assert get(other, "Chatpad") == "off"
     types("0")
     assert get(other, "Tuning")["rumble"]["data"] == 100

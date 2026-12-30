@@ -63,6 +63,23 @@ fn start_unjoined() -> (JoinHandle<Server>, Connection) {
 }
 
 fn start_peers(builder: Builder<'static>, client: UnixStream) -> (JoinHandle<Server>, Connection) {
+    start_named(builder, client, NameStore::in_memory())
+}
+
+fn start_named(
+    builder: Builder<'static>,
+    client: UnixStream,
+    names: NameStore,
+) -> (JoinHandle<Server>, Connection) {
+    start_configured(builder, client, names, TuningStore::in_memory())
+}
+
+fn start_configured(
+    builder: Builder<'static>,
+    client: UnixStream,
+    names: NameStore,
+    tuning: TuningStore,
+) -> (JoinHandle<Server>, Connection) {
     watchdog();
     let guid = zbus::Guid::generate();
     let server = std::thread::spawn(move || {
@@ -72,12 +89,12 @@ fn start_peers(builder: Builder<'static>, client: UnixStream) -> (JoinHandle<Ser
                 backend: "ruxone-us".into(),
                 backend_version: "0.1.0".into(),
                 supported_products: vec![0x02fe],
-                names: NameStore::in_memory(),
+                names,
                 controller_wake: Some(WakeSetting::in_memory(true)),
                 idle_power_off: Some(IdleSetting::in_memory()),
                 trigger_rumble: Some(TriggerRumble::in_memory()),
                 chatpads: Some(Chatpads::in_memory()),
-                tuning: Some(TuningStore::in_memory()),
+                tuning: Some(tuning),
                 firmware: None,
             },
             Authorization::Open,
@@ -147,6 +164,10 @@ impl<W: WriteHalf> WriteHalf for FailingWriter<W> {
 }
 
 fn start_with_signal_failure() -> (Server, Connection, SignalFailure) {
+    start_named_with_signal_failure(NameStore::in_memory())
+}
+
+fn start_named_with_signal_failure(names: NameStore) -> (Server, Connection, SignalFailure) {
     let failure = SignalFailure::default();
     let (a, b) = UnixStream::pair().unwrap();
     let (reader, writer) = async_io::Async::new(a).unwrap().split().take();
@@ -156,7 +177,7 @@ fn start_with_signal_failure() -> (Server, Connection, SignalFailure) {
     };
     let socket: zbus::connection::socket::BoxedSplit =
         Split::new(Box::new(reader), Box::new(writer));
-    let (server, client) = start_peers(Builder::socket(socket), b);
+    let (server, client) = start_named(Builder::socket(socket), b, names);
     (server.join().unwrap(), client, failure)
 }
 
@@ -2103,4 +2124,236 @@ fn a_slow_download_holds_nothing_up() {
     drop(stream);
     call.join().unwrap().unwrap();
     let _ = std::fs::remove_file(&path);
+}
+
+/// Another service changes the files while this one runs: a controller that
+/// connects has the new settings from the start, and those of one that is
+/// connected already are signalled.
+#[test]
+fn settings_of_another_service_arrive_with_a_connection() {
+    watchdog();
+    let dir = std::env::temp_dir().join(format!("ruxone-two-services-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (a, b) = UnixStream::pair().unwrap();
+    let config = Config {
+        backend: "ruxone-us".into(),
+        backend_version: "0.1.0".into(),
+        supported_products: vec![0x02fe],
+        names: NameStore::load(&dir).unwrap(),
+        controller_wake: None,
+        idle_power_off: None,
+        trigger_rumble: Some(TriggerRumble::load(&dir).unwrap()),
+        chatpads: Some(Chatpads::load(&dir).unwrap()),
+        tuning: Some(TuningStore::load(&dir).unwrap()),
+        firmware: None,
+    };
+    let server = std::thread::spawn(move || {
+        let guid = zbus::Guid::generate();
+        let builder = Builder::async_io_unix_stream(a).server(guid).unwrap().p2p();
+        Server::serve(builder, config, Authorization::Open, false).unwrap()
+    });
+    let client = Builder::async_io_unix_stream(b)
+        .p2p()
+        .method_timeout(WAIT)
+        .build()
+        .unwrap();
+    let server = server.join().unwrap();
+    let id = |digit: &str| digit.repeat(32);
+    let pad = |key: u64, digit: &str| ControllerInfo {
+        id: Some(IdInfo {
+            hex: id(digit),
+            stable: true,
+        }),
+        ..controller(key, ControllerState::Connected)
+    };
+    let publish = |pads: Vec<ControllerInfo>| {
+        server.handle().publish(Snapshot {
+            receiver: ready(),
+            controllers: pads,
+            ..Snapshot::default()
+        });
+    };
+    let rx = receiver(&client);
+    publish(vec![pad(1, "1")]);
+    eventually("first", || rx.controllers().unwrap().len() == 1);
+    // Read once, so that the proxy keeps the value until it is signalled.
+    let first = ControllerProxyBlocking::builder(&client)
+        .destination("org.ruxone.Manager1")
+        .unwrap()
+        .path(controller_path(1))
+        .unwrap()
+        .cache_properties(zbus::proxy::CacheProperties::Yes)
+        .build()
+        .unwrap();
+    assert_eq!(first.name().unwrap(), "");
+    assert_eq!(first.active_profile().unwrap(), "Default");
+
+    let names = NameStore::load(&dir).unwrap();
+    names.set(&id("1"), "Couch").unwrap();
+    names.set(&id("2"), "Desk").unwrap();
+    let other = TuningStore::load(&dir).unwrap();
+    for digit in ["1", "2"] {
+        other
+            .update_settings(&id(digit), |s| {
+                s.add("Racing").and_then(|()| s.select("Racing"))
+            })
+            .unwrap();
+    }
+    Chatpads::load(&dir).unwrap().set(&id("2"), true).unwrap();
+    assert_eq!(first.name().unwrap(), "", "nothing connected since");
+
+    publish(vec![pad(1, "1"), pad(2, "2")]);
+    eventually("second", || rx.controllers().unwrap().len() == 2);
+    let second = controller_proxy(&client, 2);
+    assert_eq!(second.name().unwrap(), "Desk");
+    assert_eq!(second.active_profile().unwrap(), "Racing");
+    assert_eq!(second.chatpad().unwrap(), "on");
+    eventually("signalled", || {
+        first.name().unwrap() == "Couch" && first.active_profile().unwrap() == "Racing"
+    });
+    // This service's own change keeps what the other one wrote.
+    second.rename("Table").unwrap();
+    let kept = NameStore::load(&dir).unwrap();
+    assert_eq!(
+        (kept.get(&id("1")), kept.get(&id("2"))),
+        (Some("Couch".into()), Some("Table".into()))
+    );
+    // A backend that asks for it itself.
+    names.set(&id("1"), "Sofa").unwrap();
+    server.read_settings_again();
+    eventually("asked for", || first.name().unwrap() == "Sofa");
+    // While another service hangs with the lock, everything else is answered.
+    let lock = std::fs::File::open(dir.join("settings.lock")).unwrap();
+    lock.lock().unwrap();
+    let start = Instant::now();
+    std::thread::scope(|s| {
+        let stuck = s.spawn(|| second.rename("Stuck"));
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(rx.controllers().unwrap().len(), 2);
+        second.test_rumble().unwrap();
+        assert!(start.elapsed() < Duration::from_secs(2));
+        let e = stuck.join().unwrap().unwrap_err();
+        assert_eq!(error_name(&e), "org.ruxone.Manager1.Error.Failed");
+    });
+    assert_eq!(second.name().unwrap(), "Table");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Connection, driver and features of a controller: of the service's list,
+/// what belongs to a controller.
+#[test]
+fn a_controller_says_what_it_is_and_can() {
+    let tokens = ["input", "pairing", "rumble", "wake", "serial", "later"];
+    let (server, client) = kernel_service(&tokens, true);
+    publish_pad(&server, &client, &identified(7, true));
+    let pad = controller_proxy(&client, 7);
+    assert_eq!(pad.connection().unwrap(), "receiver");
+    assert_eq!(pad.driver().unwrap(), "ruxone");
+    assert_eq!(
+        pad.features().unwrap(),
+        ["input", "rumble", "serial", "names"]
+    );
+    let manager = ManagerProxyBlocking::new(&client).unwrap();
+    let all = manager.features().unwrap();
+    assert!(all.contains(&"pairing".into()) && all.contains(&"wake".into()));
+}
+
+/// A signal that fails on another receiver does not lose the news about a
+/// controller whose name another service changed.
+#[test]
+fn a_changed_name_is_signalled_after_a_failure_elsewhere() {
+    let dir = std::env::temp_dir().join(format!("ruxone-late-signal-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let names = NameStore::load(&dir).unwrap();
+    let (server, client, failure) = start_named_with_signal_failure(names);
+    let first = identified(1, true);
+    let id = first.id.clone().unwrap().hex;
+    publish_pad(&server, &client, &first);
+    let pad = ControllerProxyBlocking::builder(&client)
+        .destination("org.ruxone.Manager1")
+        .unwrap()
+        .path(controller_path(1))
+        .unwrap()
+        .cache_properties(zbus::proxy::CacheProperties::Yes)
+        .build()
+        .unwrap();
+    assert_eq!(pad.name().unwrap(), "");
+    let second = server.receiver(1);
+    eventually("receiver", || {
+        object_exists(&client, "/org/ruxone/Manager1/receiver1")
+    });
+    NameStore::load(&dir).unwrap().set(&id, "Couch").unwrap();
+    let snapshot = Snapshot {
+        receiver: ready(),
+        controllers: vec![controller(2, ControllerState::Connected)],
+        ..Snapshot::default()
+    };
+    publish_with_failure(&second, &snapshot, &failure, "InterfacesAdded");
+    eventually("signalled", || pad.name().unwrap() == "Couch");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A light set while a reset is still being stored is the newer one: it stays
+/// on the controller and is kept.
+#[test]
+fn a_light_set_during_a_reset_stays() {
+    let dir = std::env::temp_dir().join(format!("ruxone-reset-light-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (server, client) = {
+        let (a, b) = UnixStream::pair().unwrap();
+        let (server, client) = start_configured(
+            Builder::async_io_unix_stream(a),
+            b,
+            NameStore::in_memory(),
+            TuningStore::load(&dir).unwrap(),
+        );
+        (server.join().unwrap(), client)
+    };
+    let handle = server.handle();
+    publish_pad(&server, &client, &identified(7, true));
+    let pad = controller_proxy(&client, 7);
+    pad.set_guide_led(1, 5).unwrap();
+    assert_eq!(next_light(&handle), (1, 5));
+    let lock = std::fs::File::open(dir.join("settings.lock")).unwrap();
+    lock.lock().unwrap();
+    std::thread::scope(|s| {
+        let reset = s.spawn(|| pad.reset_tuning());
+        std::thread::sleep(Duration::from_millis(200));
+        let light = s.spawn(|| pad.set_guide_led(3, 9));
+        assert_eq!(next_light(&handle), (3, 9));
+        lock.unlock().unwrap();
+        reset.join().unwrap().unwrap();
+        light.join().unwrap().unwrap();
+    });
+    assert_eq!(handle.try_command(), None);
+    let kept = TuningStore::load(&dir).unwrap().get(&"ab".repeat(16)).guide;
+    assert_eq!(kept.map(|g| (g.mode, g.brightness)), Some((3, 9)));
+    pad.reset_tuning().unwrap();
+    assert_eq!(next_light(&handle), (1, 20));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A light set before the ID was known gives way to the kept one, which the
+/// driver sets then.
+#[test]
+fn identify_gives_back_the_kept_light_of_an_id_that_came_late() {
+    let (server, client) = start();
+    let handle = server.handle();
+    publish_pad(&server, &client, &identified(7, true));
+    let pad = controller_proxy(&client, 7);
+    pad.set_guide_led(0, 0).unwrap();
+    assert_eq!(next_light(&handle), (0, 0));
+    publish_pad(&server, &client, &controller(8, ControllerState::Connected));
+    let pad = controller_proxy(&client, 8);
+    pad.set_guide_led(1, 5).unwrap();
+    assert_eq!(next_light(&handle), (1, 5));
+    publish_pad(&server, &client, &identified(8, true));
+    eventually("the ID", || !pad.id().unwrap().is_empty());
+    pad.identify().unwrap();
+    assert_eq!(next_command(&handle), Command::TestRumble { controller: 8 });
+    assert_eq!(next_light(&handle), BLINK);
+    assert_eq!(next_light(&handle), (0, 0));
 }

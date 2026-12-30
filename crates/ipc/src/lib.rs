@@ -12,6 +12,8 @@ pub mod chatpad;
 pub mod features;
 pub mod firmware;
 pub mod idle;
+mod kept;
+mod lock;
 pub mod names;
 pub mod proxy;
 pub mod server;
@@ -20,6 +22,7 @@ mod switches;
 pub mod trigger_rumble;
 pub mod tuning;
 pub mod wake;
+mod worker;
 
 /// Button names of `SetButtonMap` and `ButtonMap`.
 pub use ruxone_controller::remap;
@@ -46,7 +49,7 @@ pub const ERROR_PREFIX: &str = "org.ruxone.Manager1.Error";
 
 /// Major version (in the names) and minor version (`Version` property).
 pub const VERSION_MAJOR: u32 = 1;
-pub const VERSION_MINOR: u32 = 16;
+pub const VERSION_MINOR: u32 = 17;
 
 /// Default and longest pairing window (`StartPairing(0)` = default).
 pub const PAIRING_DEFAULT_SECONDS: u32 = 60;
@@ -113,6 +116,13 @@ pub fn controller_path(key: u64) -> String {
 /// Object path of headset `key`.
 pub fn headset_path(key: u64) -> String {
     format!("{MANAGER_PATH}/headset{key}")
+}
+
+/// How a controller is connected (`Controller.Connection`).
+pub mod connection {
+    pub const RECEIVER: &str = "receiver";
+    pub const CABLE: &str = "cable";
+    pub const BLUETOOTH: &str = "bluetooth";
 }
 
 /// `Receiver.State`.
