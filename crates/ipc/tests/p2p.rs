@@ -979,6 +979,8 @@ fn tuning_is_kept_per_controller_and_reset() {
         vec![("left-inner", Value::U8(51))],
         vec![("left-inner", Value::Bool(true))],
         vec![("left-curve", Value::from("wild"))],
+        vec![("left-curve-strength", Value::U8(101))],
+        vec![("left-curve-strength", Value::from("smooth"))],
         vec![("nope", Value::U8(1))],
         vec![("guide-mode", Value::U8(1))],
         vec![("left-inner", Value::U8(10)), ("left-outer", Value::U8(10))],
@@ -992,6 +994,7 @@ fn tuning_is_kept_per_controller_and_reset() {
         vec![
             ("left-inner", Value::U8(10)),
             ("right-curve", Value::from("smooth")),
+            ("right-curve-strength", Value::U8(35)),
             ("left-invert-y", Value::Bool(true)),
             ("rumble", Value::U8(40)),
         ],
@@ -999,6 +1002,8 @@ fn tuning_is_kept_per_controller_and_reset() {
     .unwrap();
     assert_eq!(percent(&pad, "left-inner"), 10);
     assert_eq!(percent(&pad, "rumble"), 40);
+    assert_eq!(percent(&pad, "right-curve-strength"), 35);
+    assert_eq!(percent(&pad, "left-curve-strength"), 100);
     // Only the named settings change.
     set(&pad, vec![("rumble", Value::U8(60))]).unwrap();
     assert_eq!(percent(&pad, "left-inner"), 10);

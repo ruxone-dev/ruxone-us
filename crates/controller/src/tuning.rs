@@ -39,13 +39,16 @@ impl Curve {
     }
 
     /// `r` in 0..=`full` to 0..=`full` (integer maths: the crate is
-    /// `no_std`).
-    fn apply(self, r: u64, full: u64) -> u64 {
-        match self {
+    /// `no_std`). `strength` percent of the way from the straight line to
+    /// the full curve, so 100 is exactly the curve and 0 the line.
+    fn apply(self, strength: u8, r: u64, full: u64) -> u64 {
+        let curved = match self {
             Curve::Linear => r,
             Curve::Smooth => r * r / full,
             Curve::Aggressive => (r * full).isqrt(),
-        }
+        };
+        let strength = u64::from(strength.min(100));
+        (r * (100 - strength) + curved * strength) / 100
     }
 }
 
@@ -62,6 +65,9 @@ pub struct StickTuning {
     /// Distance (percent) that already reads as full deflection.
     pub outer: u8,
     pub curve: Curve,
+    /// How much of the curve applies, percent; nothing with
+    /// [`Curve::Linear`].
+    pub curve_strength: u8,
     pub invert_y: bool,
 }
 
@@ -70,6 +76,7 @@ impl StickTuning {
         inner: 0,
         outer: 100,
         curve: Curve::Linear,
+        curve_strength: 100,
         invert_y: false,
     };
 }
@@ -177,6 +184,9 @@ impl Tuning {
             if s.inner >= s.outer {
                 return Err(InvalidTuning("inner deadzone not below the outer edge"));
             }
+            if s.curve_strength > 100 {
+                return Err(InvalidTuning("curve strength above 100 %"));
+            }
         }
         for t in [self.left_trigger, self.right_trigger] {
             if t.low > TRIGGER_LOW_MAX {
@@ -205,8 +215,8 @@ impl StickTuning {
     /// xone does, up negative); returns the tuned pair. The default is an
     /// exact identity.
     pub fn apply(&self, x: i32, y: i32) -> (i32, i32) {
-        let (mut x, mut y) = if self.inner == 0 && self.outer == 100 && self.curve == Curve::Linear
-        {
+        let straight = self.curve == Curve::Linear || self.curve_strength == 0;
+        let (mut x, mut y) = if self.inner == 0 && self.outer == 100 && straight {
             (x, y)
         } else {
             self.shape(x, y)
@@ -232,7 +242,7 @@ impl StickTuning {
             return (0, 0);
         }
         let scaled = ((r - inner) * full / (outer - inner).max(1)).min(full);
-        let out = self.curve.apply(scaled, full);
+        let out = self.curve.apply(self.curve_strength, scaled, full);
         // Same direction, new distance; rounded to the nearest step.
         let to_axis = |v: i64| {
             let num = v * out as i64;
@@ -370,6 +380,56 @@ mod tests {
     }
 
     #[test]
+    fn curve_strength() {
+        let stick = |curve, curve_strength| StickTuning {
+            curve,
+            curve_strength,
+            ..StickTuning::default()
+        };
+        // Full strength is the curve as it was before it had a strength.
+        for (curve, x, expected) in [
+            (Curve::Smooth, 8000, 1953),
+            (Curve::Smooth, 16384, 8192),
+            (Curve::Smooth, -25000, -19074),
+            (Curve::Aggressive, 8000, 16190),
+            (Curve::Aggressive, 16384, 23170),
+            (Curve::Aggressive, -25000, -28621),
+        ] {
+            assert_eq!(stick(curve, 100).apply(x, 0), (expected, 0));
+        }
+        for curve in [Curve::Smooth, Curve::Aggressive] {
+            // None leaves the input as it is.
+            assert_eq!(stick(curve, 0).apply(123, -4567), (123, -4567));
+            for strength in 0..=100 {
+                let s = stick(curve, strength);
+                assert_eq!(s.apply(STICK_MAX, 0), (STICK_MAX, 0));
+                assert_eq!(s.apply(0, 0), (0, 0));
+                // Pushing further never reads as less.
+                let mut last = 0;
+                for x in (0..=STICK_MAX).step_by(97) {
+                    let (now, _) = s.apply(x, 0);
+                    assert!(now >= last, "{curve:?} {strength} {x}");
+                    last = now;
+                }
+            }
+        }
+        // Half way between the line and the curve.
+        assert_eq!(stick(Curve::Smooth, 50).apply(16384, 0), (12288, 0));
+        assert_eq!(stick(Curve::Aggressive, 50).apply(16384, 0), (19777, 0));
+        // More strength, further from the line.
+        for strength in 1..=100 {
+            let at = |curve, strength| stick(curve, strength).apply(12000, 0).0;
+            assert!(at(Curve::Smooth, strength) < at(Curve::Smooth, strength - 1));
+            assert!(at(Curve::Aggressive, strength) > at(Curve::Aggressive, strength - 1));
+        }
+        assert_eq!(
+            stick(Curve::Linear, 30).apply(123, -4567),
+            (123, -4567),
+            "a line has no strength"
+        );
+    }
+
+    #[test]
     fn trigger_range() {
         let t = TriggerTuning { low: 10, high: 90 };
         assert_eq!(t.apply(50), 0);
@@ -411,6 +471,10 @@ mod tests {
         t.left.outer = 50;
         assert!(t.validate().is_err());
         t.left.outer = 60;
+        assert!(t.validate().is_ok());
+        t.right.curve_strength = 101;
+        assert!(t.validate().is_err());
+        t.right.curve_strength = 0;
         assert!(t.validate().is_ok());
         t.right_trigger = TriggerTuning { low: 40, high: 45 };
         assert!(t.validate().is_err());

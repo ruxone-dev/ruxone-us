@@ -59,14 +59,16 @@ pub enum Kind {
 }
 
 /// The tuning keys, in the order apps show them.
-pub const KEYS: [(&str, Kind); 13] = [
+pub const KEYS: [(&str, Kind); 15] = [
     ("left-inner", Kind::Percent),
     ("left-outer", Kind::Percent),
     ("left-curve", Kind::Curve),
+    ("left-curve-strength", Kind::Percent),
     ("left-invert-y", Kind::Switch),
     ("right-inner", Kind::Percent),
     ("right-outer", Kind::Percent),
     ("right-curve", Kind::Curve),
+    ("right-curve-strength", Kind::Percent),
     ("right-invert-y", Kind::Switch),
     ("left-trigger-start", Kind::Percent),
     ("left-trigger-end", Kind::Percent),
@@ -122,6 +124,7 @@ pub fn get(tuning: &Tuning, key: &str) -> Option<Value> {
         "inner" => Value::Percent(s.inner),
         "outer" => Value::Percent(s.outer),
         "curve" => Value::Curve(s.curve),
+        "curve-strength" => Value::Percent(s.curve_strength),
         "invert-y" => Value::Switch(s.invert_y),
         "trigger-start" => Value::Percent(trigger.low),
         "trigger-end" => Value::Percent(trigger.high),
@@ -149,12 +152,15 @@ pub fn set(tuning: &mut Tuning, key: &str, value: Value) -> Result<(), String> {
         ("inner", Value::Percent(n)) => stick_mut(tuning, left).inner = n,
         ("outer", Value::Percent(n)) => stick_mut(tuning, left).outer = n,
         ("curve", Value::Curve(c)) => stick_mut(tuning, left).curve = c,
+        ("curve-strength", Value::Percent(n)) => stick_mut(tuning, left).curve_strength = n,
         ("invert-y", Value::Switch(on)) => stick_mut(tuning, left).invert_y = on,
         ("trigger-start", Value::Percent(n)) => trigger_mut(tuning, left).low = n,
         ("trigger-end", Value::Percent(n)) => trigger_mut(tuning, left).high = n,
-        ("inner" | "outer" | "curve" | "invert-y" | "trigger-start" | "trigger-end", _) => {
-            return Err(wrong());
-        }
+        (
+            "inner" | "outer" | "curve" | "curve-strength" | "invert-y" | "trigger-start"
+            | "trigger-end",
+            _,
+        ) => return Err(wrong()),
         _ => return Err(format!("unknown setting {key}")),
     }
     Ok(())
@@ -625,6 +631,20 @@ mod tests {
         assert_eq!(applied.tuning, Tuning::DEFAULT);
         assert_eq!(applied.map.target_name(0), "b");
         assert_eq!(applied.guide, s.guide);
+        // A curve stored before it had a strength is the full curve.
+        let old = parse_line("\tname=Default left-curve=smooth").unwrap_or_default();
+        assert_eq!(old.profiles[0].tuning.left.curve, Curve::Smooth);
+        assert_eq!(old.profiles[0].tuning.left.curve_strength, 100);
+        assert_eq!(line(&old), "\tname=Default left-curve=smooth");
+        let mut weaker = old;
+        weaker.profiles[0].tuning.left.curve_strength = 40;
+        let text = line(&weaker);
+        assert_eq!(
+            text,
+            "\tname=Default left-curve=smooth left-curve-strength=40"
+        );
+        assert_eq!(parse_line(&text), Some(weaker));
+        assert_eq!(parse_line("\tname=Default left-curve-strength=101"), None);
         // Any bad part drops the whole line.
         assert_eq!(
             parse_line("\tname=Default left-inner=80"),
