@@ -6,10 +6,10 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-libc = "0.2"
 ruxone-controller = { path = "../controller" }
 ruxone-ipc = { path = "../ipc" }
 ruxone-session = { path = "../session" }
+ruxone-sysfs = { path = "../sysfs" }
 ruxone-uinput = { path = "../uinput" }
 
 [dev-dependencies]

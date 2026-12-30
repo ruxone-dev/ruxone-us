@@ -2,7 +2,6 @@
 //! Read the same class ABI for either driver. Uevents are hints only.
 //! All paths and values are rediscovered under sysfs.
 use std::collections::HashSet;
-use std::ffi::c_long;
 use std::fs::{self, File};
 use std::io;
 use std::os::fd::AsRawFd;
@@ -13,39 +12,11 @@ use ruxone_controller::BTN_A;
 use ruxone_ipc::{
     BatteryInfo, Command, ControllerInfo, ControllerState, ReceiverInfo, ReceiverState, held_by,
 };
+pub use ruxone_sysfs::read;
+use ruxone_sysfs::{children, entries, has_key, hex, nodes};
 
 /// The drivers' device classes, the preferred one first.
 pub const CLASSES: [&str; 2] = ["ruxone", "ruxone_c"];
-
-pub fn read(dir: &Path, attr: &str) -> String {
-    fs::read_to_string(dir.join(attr))
-        .unwrap_or_default()
-        .trim_end_matches('\n')
-        .to_owned()
-}
-
-fn hex(dir: &Path, name: &str) -> u16 {
-    u16::from_str_radix(&read(dir, name), 16).unwrap_or_default()
-}
-
-fn entries(dir: &Path) -> Vec<PathBuf> {
-    let mut paths: Vec<_> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .collect();
-    paths.sort();
-    paths
-}
-
-fn children<'a>(dir: &Path, subsystem: &'a str) -> impl Iterator<Item = PathBuf> + 'a {
-    entries(dir).into_iter().filter(move |path| {
-        !path.is_symlink()
-            && path.is_dir()
-            && fs::read_link(path.join("subsystem")).is_ok_and(|s| s.ends_with(subsystem))
-    })
-}
 
 fn receivers(class: &Path) -> Vec<PathBuf> {
     entries(class)
@@ -427,26 +398,6 @@ fn version(text: &str) -> Option<[u16; 4]> {
 pub struct InputNode {
     pub path: String,
     pub sysfs: PathBuf,
-}
-
-/// The `event*` and `js*` devices of an input device.
-fn nodes(input: &Path) -> impl Iterator<Item = (String, PathBuf)> {
-    children(input, "input").filter_map(|path| {
-        let name = path.file_name()?.to_str()?.to_owned();
-        (name.starts_with("event") || name.starts_with("js")).then_some((name, path))
-    })
-}
-
-/// Whether an input device has key `code`: the bitmap is `long`-sized words
-/// in hex, the highest first.
-fn has_key(input: &Path, code: u16) -> bool {
-    let bits = c_long::BITS as u16;
-    read(input, "capabilities/key")
-        .split_whitespace()
-        .rev()
-        .nth(usize::from(code / bits))
-        .and_then(|word| u64::from_str_radix(word, 16).ok())
-        .is_some_and(|word| word >> (code % bits) & 1 == 1)
 }
 
 /// The sysfs directories of every gamepad node of `class`.

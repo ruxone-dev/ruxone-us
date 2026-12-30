@@ -1031,6 +1031,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ruxone-sysfs"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "ruxone-transport-usb"
 version = "0.1.0"
 dependencies = [
@@ -1078,11 +1085,11 @@ dependencies = [
 name = "ruxoned"
 version = "0.2.2"
 dependencies = [
- "libc",
  "ruxone-controller",
  "ruxone-ipc",
  "ruxone-protocol",
  "ruxone-session",
+ "ruxone-sysfs",
  "ruxone-uinput",
 ]
 

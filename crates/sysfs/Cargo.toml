@@ -1,0 +1,12 @@
+[package]
+name = "ruxone-sysfs"
+description = "Input devices in sysfs, and udev events about them, for the services beside kernel drivers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true
