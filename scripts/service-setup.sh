@@ -129,6 +129,8 @@ UHID_ACL
     done
   fi
   if [ "$1" = ruxone-pads ]; then
+    # The service has just had the gamepads announced again.
+    try udevadm settle --timeout=10
     for node in $(pads | while read -r dir; do ls "$dir"/input/input*; done 2>/dev/null); do
       case $node in event* | js*) give_back "/dev/input/$node" ;; esac
     done

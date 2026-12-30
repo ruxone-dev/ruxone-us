@@ -1172,6 +1172,12 @@ impl ControllerIface {
         #[zbus(connection)] connection: &zbus::Connection,
     ) -> Result<(), MethodError> {
         let mode = self.present(false)?;
+        Self::check(
+            &lock(&self.shared),
+            self.receiver,
+            self.key,
+            features::POWER_OFF,
+        )?;
         authorize(connection, &header, mode, action::DISCONNECT).await?;
         self.present(false)?;
         queue(
@@ -1222,6 +1228,12 @@ impl ControllerIface {
             ));
         }
         let authorization = self.present(true)?;
+        Self::check(
+            &lock(&self.shared),
+            self.receiver,
+            self.key,
+            features::GUIDE_LED,
+        )?;
         authorize(connection, &header, authorization, action::TUNE).await?;
         self.present(true)?;
         // Kept for the next connection when the controller has a stable
@@ -1514,6 +1526,12 @@ impl ControllerIface {
             return Err(MethodError::invalid_args("duration not 1–5000 ms"));
         }
         let mode = self.present(true)?;
+        Self::check(
+            &lock(&self.shared),
+            self.receiver,
+            self.key,
+            features::TRIGGER_RUMBLE,
+        )?;
         authorize(connection, &header, mode, action::TEST).await?;
         self.present(true)?;
         queue(

@@ -186,17 +186,20 @@ impl Source {
     }
 }
 
+/// 16-bit fields in one element of `ff_effect::u`, a `long`.
+const WORDS: usize = size_of::<libc::c_ulong>() / 2;
+
 /// The `n`th 16-bit field of an effect's type-specific part, which holds
 /// native-endian values at fixed offsets.
 fn word(effect: &libc::ff_effect, n: usize) -> u16 {
-    let bytes = effect.u[n / 4].to_ne_bytes();
-    u16::from_ne_bytes([bytes[n % 4 * 2], bytes[n % 4 * 2 + 1]])
+    let bytes = effect.u[n / WORDS].to_ne_bytes();
+    u16::from_ne_bytes([bytes[n % WORDS * 2], bytes[n % WORDS * 2 + 1]])
 }
 
 fn set_word(effect: &mut libc::ff_effect, n: usize, value: u16) {
-    let mut bytes = effect.u[n / 4].to_ne_bytes();
-    bytes[n % 4 * 2..][..2].copy_from_slice(&value.to_ne_bytes());
-    effect.u[n / 4] = u64::from_ne_bytes(bytes);
+    let mut bytes = effect.u[n / WORDS].to_ne_bytes();
+    bytes[n % WORDS * 2..][..2].copy_from_slice(&value.to_ne_bytes());
+    effect.u[n / WORDS] = libc::c_ulong::from_ne_bytes(bytes);
 }
 
 /// `effect` at `strength` percent. As with our own drivers, a motor that is

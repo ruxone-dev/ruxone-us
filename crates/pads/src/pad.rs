@@ -45,6 +45,8 @@ pub struct Pad {
     since: Instant,
     /// Known once its device could be opened, or udev had its time.
     abilities: Option<Abilities>,
+    /// When to try again to open it.
+    look_again: Option<Instant>,
     stage: Stage,
     profile: Profile,
     /// It has a setting that changes input or rumble.
@@ -70,6 +72,7 @@ impl Pad {
             connected_since: wall,
             since: now,
             abilities: None,
+            look_again: None,
             stage: Stage::Untouched,
             profile: Profile::default(),
             wanted: false,
@@ -102,12 +105,12 @@ impl Pad {
     /// Take in what changed since the last look; whether apps see any of it.
     pub fn step(&mut self, kernel: &dyn Kernel, store: &TuningStore, now: Instant) -> bool {
         let mut changed = false;
-        if self.abilities.is_none() {
+        if self.abilities.is_none() || self.look_again.is_some_and(|at| now >= at) {
             let Some(abilities) = self.look(kernel, now) else {
                 return false;
             };
+            changed = self.abilities != Some(abilities);
             self.abilities = Some(abilities);
-            changed = true;
         }
         if self.rumbles_until.is_some_and(|until| now >= until) {
             self.rumbles_until = None;
@@ -128,10 +131,19 @@ impl Pad {
 
     fn look(&mut self, kernel: &dyn Kernel, now: Instant) -> Option<Abilities> {
         match kernel.open(&self.gamepad) {
-            Ok(own) => Some(own.abilities()),
+            Ok(own) => {
+                self.look_again = None;
+                self.failure.clear();
+                // It took the place of a hidden one before anybody looked.
+                if kernel.left_hidden(&self.gamepad) {
+                    kernel.show(&self.gamepad);
+                }
+                Some(own.abilities())
+            }
             // A new node is root's until udev has given it to this service.
             Err(_) if now.duration_since(self.since) < UDEV_WAIT => None,
             Err(e) => {
+                self.look_again = Some(now + RETRY);
                 self.log(format!(
                     "no access to a controller, are the udev rules installed? {e}"
                 ));
@@ -206,12 +218,13 @@ impl Pad {
                 else {
                     return false;
                 };
-                let end = copy.close();
-                let end = end
-                    .err()
-                    .unwrap_or_else(|| io::Error::other("the copy ended"));
-                if self.gamepad.input.exists() {
-                    self.give_up(kernel, now, &end);
+                match copy.close() {
+                    Err(e) => self.give_up(kernel, now, &e),
+                    // The controller leaves; if not, it is tried again.
+                    Ok(()) => {
+                        self.show(kernel);
+                        self.not_before = Some(now + RETRY);
+                    }
                 }
                 true
             }
@@ -267,6 +280,8 @@ impl Pad {
             copy.rumble(TEST_LEVEL, TEST_LEVEL, TEST_MS);
             return;
         }
+        // Its last effect goes with the open device.
+        self.own = None;
         let result = self
             .own(kernel)
             .and_then(|own| own.rumble(TEST_LEVEL, TEST_LEVEL, TEST_MS));

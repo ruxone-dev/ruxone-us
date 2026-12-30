@@ -8,7 +8,7 @@
 use std::cell::Cell;
 use std::fs;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use ruxone_controller::{Gamepad as Layout, Profile, RawSticks};
@@ -65,8 +65,9 @@ pub trait Kernel {
     fn hidden(&self, pad: &Gamepad) -> io::Result<bool>;
     /// Make them public again; nothing for a controller that left.
     fn show(&self, pad: &Gamepad);
-    /// Whether a marker is there, also one of a controller before this one.
-    fn marked(&self, pad: &Gamepad) -> bool;
+    /// Whether udev hid it, or will, for a controller that was in this port
+    /// before.
+    fn left_hidden(&self, pad: &Gamepad) -> bool;
     fn copy(&self, pad: &Gamepad) -> io::Result<Box<dyn Tuned>>;
 }
 
@@ -197,8 +198,16 @@ impl Kernel for Linux {
         }
     }
 
-    fn marked(&self, pad: &Gamepad) -> bool {
+    fn left_hidden(&self, pad: &Gamepad) -> bool {
+        let us = fs::metadata(MARKERS).map(|dir| dir.uid());
         marker(&pad.interface).exists()
+            || pad.nodes.iter().filter_map(|n| n.file_name()).any(|name| {
+                let node = fs::metadata(Path::new("/dev/input").join(name));
+                // One that udev has not seen yet is closed too, but root's.
+                node.is_ok_and(|n| {
+                    us.as_ref().is_ok_and(|us| n.uid() == *us) && n.mode() & 0o077 == 0
+                })
+            })
     }
 
     fn copy(&self, pad: &Gamepad) -> io::Result<Box<dyn Tuned>> {

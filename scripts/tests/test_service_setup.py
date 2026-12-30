@@ -186,7 +186,8 @@ class ServiceSetup(unittest.TestCase):
         os.remove(pads)
         for other in ("ruxone-usd", "ruxoned"):
             program = self.make("usr/bin/" + other)
-            self.assertEqual(self.run_script("remove", "ruxone-pads")[1], "+ systemctl stop ruxone-pads.service\n")
+            self.assertEqual(self.run_script("remove", "ruxone-pads")[1],
+                             "+ systemctl stop ruxone-pads.service\n+ udevadm settle --timeout=10\n")
             os.remove(program)
 
 

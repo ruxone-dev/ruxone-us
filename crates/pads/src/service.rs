@@ -63,10 +63,6 @@ impl<K: Kernel> Service<K> {
                 known.pad.seen(kernel, gamepad.nodes);
                 continue;
             }
-            // Of one that was in this port before.
-            if kernel.marked(&gamepad) {
-                kernel.show(&gamepad);
-            }
             self.next += 1;
             let id = gamepad.identity(self.secret.as_ref());
             self.pads.push(Shown {

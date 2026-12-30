@@ -25,6 +25,8 @@ struct State {
     copy_ended: bool,
     /// Interfaces with a marker.
     marked: Vec<String>,
+    /// Input devices that udev hid. A marker that goes does not open them.
+    closed: Vec<PathBuf>,
     copies: usize,
     applied: Vec<u8>,
     /// What happened, in order.
@@ -128,6 +130,9 @@ impl Kernel for Fake {
     fn hide(&self, pad: &Gamepad) -> io::Result<()> {
         let mut state = self.0.borrow_mut();
         state.marked.push(pad.interface.clone());
+        if !state.no_rules {
+            state.closed.push(pad.input.clone());
+        }
         state.log.push("hide");
         Ok(())
     }
@@ -136,18 +141,24 @@ impl Kernel for Fake {
         self.0.borrow_mut().log.push("hide later");
     }
     fn hidden(&self, pad: &Gamepad) -> io::Result<bool> {
-        Ok(self.marked(pad) && !self.0.borrow().no_rules)
+        Ok(self.0.borrow().closed.contains(&pad.input))
     }
     fn show(&self, pad: &Gamepad) {
         let mut state = self.0.borrow_mut();
         state.marked.retain(|m| *m != pad.interface);
-        state.log.push("show");
+        if pad.input.exists() {
+            state.closed.retain(|c| *c != pad.input);
+            state.log.push("show");
+        } else {
+            state.log.push("no marker");
+        }
     }
-    fn marked(&self, pad: &Gamepad) -> bool {
-        self.0.borrow().marked.contains(&pad.interface)
+    fn left_hidden(&self, pad: &Gamepad) -> bool {
+        let state = self.0.borrow();
+        state.marked.contains(&pad.interface) || state.closed.contains(&pad.input)
     }
     fn copy(&self, pad: &Gamepad) -> io::Result<Box<dyn Tuned>> {
-        assert!(self.marked(pad), "games would see two");
+        assert!(self.hidden(pad)?, "games would see two");
         let mut state = self.0.borrow_mut();
         if state.copy_fails {
             return Err(io::Error::other("no copy"));
@@ -303,7 +314,7 @@ fn settings_are_back_after_a_replug() {
     assert_eq!(first.input_device, COPY);
     bench.unplug();
     assert!(bench.run(0).controllers.is_empty());
-    assert_eq!(bench.log(), ["hide", "copy", "copy gone", "show"]);
+    assert_eq!(bench.log(), ["hide", "copy", "copy gone", "no marker"]);
 
     fs::remove_dir_all(bench.sys.join("class")).unwrap();
     plug(&bench.sys, "1-2:1.0", "xpad", 8).unwrap();
@@ -315,21 +326,19 @@ fn settings_are_back_after_a_replug() {
     );
     assert_ne!(second.key, first.key);
 
-    // Another controller in this port, faster than anybody looked, and a
-    // marker that was left: it is public and has none of these settings.
+    // Another controller in this port, faster than anybody looked: udev hid
+    // it because of the marker. It is public and has none of these settings.
     bench.unplug();
     fs::remove_dir_all(bench.sys.join("class")).unwrap();
     plug(&bench.sys, "1-2:1.0", "xpad", 9).unwrap();
     fs::write(bench.sys.join("devices/1-2/serial"), "ANOTHER-SERIAL\n").unwrap();
+    let input = gamepads(&bench.sys)[0].input.clone();
+    bench.kernel.0.borrow_mut().closed.push(input.clone());
     bench.log();
     let third = bench.run(1);
     assert_eq!(device(&third), "/dev/input/event9");
-    assert_eq!(bench.log(), ["copy gone", "show"]);
-    let marker = "1-2:1.0".to_owned();
-    let mut fresh = Bench::new("marker");
-    fresh.kernel.0.borrow_mut().marked.push(marker);
-    assert_eq!(device(&fresh.run(1)), OWN);
-    assert_eq!(fresh.log(), ["show"]);
+    assert_eq!(bench.log(), ["copy gone", "no marker", "show"]);
+    assert!(!bench.kernel.0.borrow().closed.contains(&input));
 }
 
 #[test]
@@ -421,12 +430,15 @@ fn a_new_controller_waits_for_udev() {
     assert_eq!(snapshot.controllers[0].state, ControllerState::Connected);
     assert!(offers(&snapshot, "tuning"));
 
-    // Without the rules it is there all the same.
+    // Without access it is there all the same, and it is tried again.
     let mut bench = Bench::new("no-udev");
     bench.kernel.0.borrow_mut().denied = true;
     let snapshot = bench.run(6);
     assert_eq!(snapshot.controllers[0].state, ControllerState::Connected);
     assert!(device(&snapshot) == OWN && !offers(&snapshot, "tuning"));
+    bench.kernel.0.borrow_mut().denied = false;
+    bench.deadzone(20);
+    assert_eq!(device(&bench.run(40)), COPY);
 }
 
 #[test]
