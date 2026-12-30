@@ -33,8 +33,8 @@ The script tests stage `make install` in a temporary directory and run the insta
 
 Virtual machines with Arch (systemd 262, BlueZ 5.88) and Fedora 45 (SELinux enforcing), 2026-12-29, each result after a reboot. The Bluetooth controllers and the headset were simulated (BlueZ `btvirt`), `bluetoothd` was the distribution's.
 
-- **Before,** with the account as the owner of `/dev/uinput`: a headset connected without its media buttons, with the rules of `ruxone-us` and of `ruxoned` (Arch).
-- **Now,** with root as the owner and an entry for the account's group: the media button device appears and the service account creates a gamepad, with `ruxone-us` on Arch and with `ruxoned` on Fedora.
+- **Before,** with the account owning `/dev/uinput`: a headset connected without its media buttons, with the rules of `ruxone-us` and of `ruxoned` (Arch).
+- **Now,** with root owning it and an entry for the account's group: the media button device appears and the service account creates a gamepad, with `ruxone-us` on Arch and with `ruxoned` on Fedora.
 - **Other programs (Arch, `ruxone-us`):** with Steam's rule the logged-in user has access, with a rule like Sunshine's (`GROUP="input"`, mode `0660`) the members of the group have it. A user without a rule has none. No program of these was started.
 
 **Hardware-unverified:** a real Bluetooth headset. The script tests set the same entries on a plain file and need no rights.

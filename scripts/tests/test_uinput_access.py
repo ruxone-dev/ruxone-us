@@ -46,7 +46,7 @@ class UinputAccess(unittest.TestCase):
         self.tmpfiles(read("data/udev/uinput-access.conf"))
 
     def acl(self):
-        """All entries but the owner's, as linux/posix_acl_xattr.h has them."""
+        """All entries but that of the file's owner, as linux/posix_acl_xattr.h has them."""
         data = os.getxattr(self.node, "system.posix_acl_access")
         single = {0x04: "owning group", 0x10: MASK, 0x20: "others"}
         named = {0x02: "user", 0x08: "group"}

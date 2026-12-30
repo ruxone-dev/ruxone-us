@@ -26,6 +26,8 @@ override_dh_auto_install:
 	install -Dm644 README.md NOTICE.md debian/licenses/ruxone-us/LICENSES-rust.txt -t "$(CURDIR)/debian/ruxone-us/usr/share/doc/ruxone-us/"
 	install -Dm644 README.md NOTICE.md docs/dbus.md debian/licenses/ruxoned/LICENSES-rust.txt -t "$(CURDIR)/debian/ruxoned/usr/share/doc/ruxoned/"
 	dh_installsysusers
+	# Ubuntu's needrestart would restart them after an upgrade.
+	for name in ruxone-us ruxoned; do install -Dm644 debian/$$name.needrestart.conf "debian/$$name/etc/needrestart/conf.d/$$name.conf" || exit 1; done
 
 # Headset sound runs only where PipeWire does, so its library is no hard
 # dependency. With one, apt can find that ruxone-us does not fit while ruxoned
