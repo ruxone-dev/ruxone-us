@@ -1002,6 +1002,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ruxone-pads"
+version = "0.2.2"
+dependencies = [
+ "ruxone-controller",
+ "ruxone-ipc",
+ "ruxone-session",
+ "ruxone-sysfs",
+ "ruxone-uinput",
+]
+
+[[package]]
 name = "ruxone-protocol"
 version = "0.1.0"
 
