@@ -736,8 +736,7 @@ impl Gamepad {
     fn tuned_axes(&mut self, changes: &mut Changes) {
         let r = self.raw;
         let t = self.tuning;
-        let (lx, ly) = t.left.apply(r.left_x, r.left_y);
-        let (rx, ry) = t.right.apply(r.right_x, r.right_y);
+        let ((lx, ly), (rx, ry)) = t.sticks((r.left_x, r.left_y), (r.right_x, r.right_y));
         self.axis(changes, ABS_X, lx);
         self.axis(changes, ABS_RX, rx);
         self.axis(changes, ABS_Y, ly);
@@ -1428,6 +1427,7 @@ mod tests {
         tuning.left.inner = 20;
         tuning.right.invert_y = true;
         tuning.left_trigger.low = 10;
+        tuning.swap_sticks = true;
         for (map, tuning) in [(ButtonMap::default(), Tuning::default()), (map, tuning)] {
             let mut kernel = Gamepad::new(SERIES_S);
             let mut direct = kernel.with_tuning(tuning).with_map(map);
@@ -1502,6 +1502,20 @@ mod tests {
         assert_eq!(find(&c, ABS_Y), Some(-32768), "inverted twice");
         assert_eq!(pad.raw_sticks().unwrap().left_y, 32767);
         assert_eq!(pad.tuning(), tuning);
+        // Swapped while a stick is held: it moves to the other axes, and the
+        // raw values stay with the stick.
+        let c = pad.set_tuning(Tuning {
+            swap_sticks: true,
+            ..tuning
+        });
+        assert_eq!(find(&c, ABS_RY), Some(-32768));
+        assert_eq!(find(&c, ABS_Y), Some(-1), "the right stick is centred");
+        assert_eq!(pad.raw_sticks().unwrap().left_y, 32767);
+        let c = pad.set_tuning(tuning);
+        assert_eq!(
+            (find(&c, ABS_Y), find(&c, ABS_RY)),
+            (Some(-32768), Some(-1))
+        );
         // Back to the defaults: the untuned values again.
         let c = pad.set_tuning(Tuning::DEFAULT);
         assert_eq!(find(&c, ABS_Y), Some(32767));

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Per-controller tuning applied between the GIP input report and the input
 //! device: radial stick deadzones (inner and outer), a response
-//! curve, invert Y, trigger range, and the rumble strength. The defaults
+//! curve, invert Y, swapped sticks, trigger range, and the rumble strength. The defaults
 //! are an exact identity, so an untuned controller sends exactly what it
 //! sent before tuning existed.
 //!
@@ -111,6 +111,9 @@ pub struct Tuning {
     pub right: StickTuning,
     pub left_trigger: TriggerTuning,
     pub right_trigger: TriggerTuning,
+    /// Each stick moves the axes of the other one. The settings above stay
+    /// with the stick under the thumb: a deadzone belongs to the hardware.
+    pub swap_sticks: bool,
     /// Rumble strength, percent of what games ask for.
     pub rumble: u8,
 }
@@ -122,6 +125,7 @@ impl Tuning {
         right: StickTuning::DEFAULT,
         left_trigger: TriggerTuning::DEFAULT,
         right_trigger: TriggerTuning::DEFAULT,
+        swap_sticks: false,
         rumble: 100,
     };
 }
@@ -275,6 +279,18 @@ impl TriggerTuning {
 }
 
 impl Tuning {
+    /// Both sticks, `(x, y)` each: the physical left and right one in, what
+    /// the input device's left and right axes show out.
+    pub fn sticks(&self, left: (i32, i32), right: (i32, i32)) -> ((i32, i32), (i32, i32)) {
+        let left = self.left.apply(left.0, left.1);
+        let right = self.right.apply(right.0, right.1);
+        if self.swap_sticks {
+            (right, left)
+        } else {
+            (left, right)
+        }
+    }
+
     /// A rumble motor level scaled by the strength setting (rounded, so
     /// any non-zero request stays non-zero above 0 %).
     pub fn rumble_level(&self, level: u8) -> u8 {
@@ -427,6 +443,20 @@ mod tests {
             (123, -4567),
             "a line has no strength"
         );
+    }
+
+    #[test]
+    fn swapped_sticks_keep_their_own_settings() {
+        let mut t = Tuning::default();
+        let (left, right) = ((3000, -1), (-20000, 12000));
+        assert_eq!(t.sticks(left, right), (left, right));
+        t.swap_sticks = true;
+        assert!(!t.is_default());
+        assert_eq!(t.sticks(left, right), (right, left));
+        // The left stick drifts: its deadzone goes with it.
+        t.left.inner = 10;
+        t.right.invert_y = true;
+        assert_eq!(t.sticks(left, right), ((-20000, !12000), (0, 0)));
     }
 
     #[test]

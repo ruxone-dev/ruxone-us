@@ -996,6 +996,7 @@ fn tuning_is_kept_per_controller_and_reset() {
             ("right-curve", Value::from("smooth")),
             ("right-curve-strength", Value::U8(35)),
             ("left-invert-y", Value::Bool(true)),
+            ("swap-sticks", Value::Bool(true)),
             ("rumble", Value::U8(40)),
         ],
     )
@@ -1008,6 +1009,7 @@ fn tuning_is_kept_per_controller_and_reset() {
     set(&pad, vec![("rumble", Value::U8(60))]).unwrap();
     assert_eq!(percent(&pad, "left-inner"), 10);
     assert!(bool::try_from(tuning_value(&pad, "left-invert-y").unwrap()).unwrap());
+    assert!(bool::try_from(tuning_value(&pad, "swap-sticks").unwrap()).unwrap());
     // The Guide light is kept too.
     assert!(tuning_value(&pad, "guide-mode").is_none());
     pad.set_guide_led(3, 9).unwrap();

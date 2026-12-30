@@ -59,7 +59,7 @@ pub enum Kind {
 }
 
 /// The tuning keys, in the order apps show them.
-pub const KEYS: [(&str, Kind); 15] = [
+pub const KEYS: [(&str, Kind); 16] = [
     ("left-inner", Kind::Percent),
     ("left-outer", Kind::Percent),
     ("left-curve", Kind::Curve),
@@ -74,8 +74,11 @@ pub const KEYS: [(&str, Kind); 15] = [
     ("left-trigger-end", Kind::Percent),
     ("right-trigger-start", Kind::Percent),
     ("right-trigger-end", Kind::Percent),
+    (SWAP_STICKS, Kind::Switch),
     ("rumble", Kind::Percent),
 ];
+/// Each stick moves the axes of the other one.
+const SWAP_STICKS: &str = "swap-sticks";
 /// The Guide light, read-only in `Tuning` (set with `SetGuideLed`).
 pub const GUIDE_MODE: &str = "guide-mode";
 pub const GUIDE_BRIGHTNESS: &str = "guide-brightness";
@@ -109,6 +112,9 @@ pub fn get(tuning: &Tuning, key: &str) -> Option<Value> {
     if key == "rumble" {
         return Some(Value::Percent(tuning.rumble));
     }
+    if key == SWAP_STICKS {
+        return Some(Value::Switch(tuning.swap_sticks));
+    }
     let (left, rest) = match key.split_once('-')? {
         ("left", rest) => (true, rest),
         ("right", rest) => (false, rest),
@@ -141,6 +147,13 @@ pub fn set(tuning: &mut Tuning, key: &str, value: Value) -> Result<(), String> {
             return Err(wrong());
         };
         tuning.rumble = n;
+        return Ok(());
+    }
+    if key == SWAP_STICKS {
+        let Value::Switch(on) = value else {
+            return Err(wrong());
+        };
+        tuning.swap_sticks = on;
         return Ok(());
     }
     let (left, rest) = match key.split_once('-') {
@@ -592,6 +605,7 @@ mod tests {
         assert_eq!(t, Tuning::DEFAULT);
         assert!(set(&mut t, "left-inner", Value::Switch(true)).is_err());
         assert!(set(&mut t, "rumble", Value::Curve(Curve::Smooth)).is_err());
+        assert!(set(&mut t, "swap-sticks", Value::Percent(1)).is_err());
         assert!(set(&mut t, "middle-inner", Value::Percent(1)).is_err());
         assert!(set(&mut t, "left-sideways", Value::Percent(1)).is_err());
         assert!(get(&t, GUIDE_MODE).is_none());
@@ -617,6 +631,7 @@ mod tests {
         s.add("Race 50% = fast").unwrap_or_else(|e| panic!("{e}"));
         s.profiles[1].map.set_by_name("a", "b");
         s.profiles[1].map.set_by_name("p1", "off");
+        s.profiles[1].tuning.swap_sticks = true;
         s.select("Race 50% = fast")
             .unwrap_or_else(|e| panic!("{e}"));
         let text = line(&s);
@@ -624,11 +639,12 @@ mod tests {
             text,
             "active=1 guide-mode=1 guide-brightness=9\t\
              name=Default left-inner=8 right-invert-y=on rumble=40\t\
-             name=Race%2050%25%20%3D%20fast map-a=b map-p1=off"
+             name=Race%2050%25%20%3D%20fast swap-sticks=on map-a=b map-p1=off"
         );
         assert_eq!(parse_line(&text), Some(s.clone()));
         let applied = s.applied();
-        assert_eq!(applied.tuning, Tuning::DEFAULT);
+        assert!(applied.tuning.swap_sticks, "of the active profile alone");
+        assert!(!s.profiles[0].tuning.swap_sticks);
         assert_eq!(applied.map.target_name(0), "b");
         assert_eq!(applied.guide, s.guide);
         // A curve stored before it had a strength is the full curve.
