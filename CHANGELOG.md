@@ -2,7 +2,7 @@
 
 ## 0.3.0 (2026-12-30)
 
-Restart the PC or the service after the upgrade: until then the old version runs. Before you go back to an older version, set the curve strength to 100 % in every profile of each controller, or the older version drops the tuning, profiles and Guide light of that controller. Tried on one Arch Linux PC with the slim receiver, a Series S and an Xbox One. What is marked hardware-unverified was tried with simulated devices only.
+Restart the PC or the service after the upgrade: until then the old version runs. Before you go back to an older version, set the curve strength to 100 % in every profile of each controller, or the older version drops the tuning, profiles and Guide light of that controller. The strength of a curve was tried with ruxone-us only, not through `ruxoned`. Tried on one Arch Linux PC with the slim receiver, a Series S and an Xbox One. What is marked hardware-unverified was tried with simulated devices only.
 
 ### Features
 
