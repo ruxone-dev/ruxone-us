@@ -39,7 +39,7 @@ Package: ruxone-pads
 Architecture: linux-any
 Depends: ${shlibs:Depends}, ${misc:Depends}, dbus, kmod, polkitd, systemd, udev
 Provides: ruxone-service
-Breaks: ruxone-us (<< ${binary:Version}), ruxoned (<< ${binary:Version})
+Breaks: ruxone-us (<< ${binary:Version}), ruxoned (<< ${binary:Version}), ruxone-apps (<< 0.2.1), ruxone-controllers (<< 0.2.1)
 Description: tuning, profiles and button maps for Xbox controllers on a USB cable
  ruxone-pads gives controllers that the kernel's driver xpad runs what the
  status and settings apps need: a D-Bus control service with names, tuning,

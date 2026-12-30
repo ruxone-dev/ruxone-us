@@ -12,7 +12,8 @@ depends=('bash' 'coreutils' 'dbus' 'glibc' 'kmod' 'libgcc' 'polkit' 'systemd')
 makedepends=('cargo' 'libusb' 'python')
 provides=('ruxone-service')
 # They share the settings files. Older ones would undo each other's changes.
-conflicts=("ruxone-us<$pkgver" "ruxoned<$pkgver")
+# Apps up to 0.2.0 do not know its bus name.
+conflicts=("ruxone-us<$pkgver" "ruxoned<$pkgver" 'ruxone-apps<=0.2.0' 'ruxone-controllers<=0.2.0')
 install=ruxone-pads.install
 # Built from the source of ruxone-us. Point source at the release
 # on GitHub before submitting to AUR.

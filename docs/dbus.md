@@ -358,7 +358,7 @@ On Linux, place `ruxone-tools` beside this checkout and run `python3 scripts/tes
 
 The service for controllers that another driver runs, for now the kernel's own driver `xpad`: Xbox controllers on a USB cable. They get names, tuning, profiles and button maps, without a receiver and without one of our drivers. It runs beside `ruxone-usd` or `ruxoned`, or alone. A fault in it cannot stop them.
 
-**ruxone-apps does not show its controllers yet.** Until then, `busctl` can use it ([example](#example)).
+The apps show its controllers from the version after 0.2.0; `busctl` can use it too ([example](#example)).
 
 - **Bus name `org.ruxone.Pads1`**, objects `/org/ruxone/Pads1` and `/org/ruxone/Pads1/controller<N>`, with the interfaces of this document. There is no receiver object: `Receivers` is empty, `Controllers` lists the controllers, and their `Receiver` is `/`. Old apps never look at this name.
 - **Methods of a receiver, of the Guide light, battery, headset, wake and power-off** fail with `NotSupported`: `xpad` has no way to do them.

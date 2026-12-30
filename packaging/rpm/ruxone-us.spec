@@ -158,6 +158,9 @@ Provides:       ruxone-service
 # They share the settings files. Older ones would undo each other's changes.
 Conflicts:      ruxone-us < %{version}-%{release}
 Conflicts:      ruxoned < %{version}-%{release}
+# Apps up to 0.2.0 do not know its bus name.
+Conflicts:      ruxone-apps < 0.2.1
+Conflicts:      ruxone-controllers < 0.2.1
 
 %description -n ruxone-pads
 ruxone-pads gives controllers that the kernel's driver xpad runs what the status
