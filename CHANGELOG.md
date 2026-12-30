@@ -2,7 +2,7 @@
 
 ## 0.3.0 (2026-12-30)
 
-What is marked hardware-unverified was tried with simulated devices only.
+Restart the PC or the service after the upgrade: until then the old version runs. Before you go back to an older version, set the curve strength to 100 % in every profile of each controller, or the older version drops the tuning, profiles and Guide light of that controller. What is marked hardware-unverified was tried with simulated devices only.
 
 ### Features
 
