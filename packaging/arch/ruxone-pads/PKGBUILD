@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Maintainer: ruxone-us maintainers <ruxone.dev@gmail.com>
+pkgname=ruxone-pads
+pkgver=0.2.2
+pkgrel=1
+pkgdesc='Tuning, profiles and button maps for Xbox controllers on a USB cable'
+url=https://github.com/ruxone-dev/ruxone-us
+arch=('x86_64')
+license=('GPL-2.0-or-later')
+depends=('bash' 'coreutils' 'dbus' 'glibc' 'kmod' 'libgcc' 'polkit' 'systemd')
+# libusb: to build a crate that the program shares with ruxone-us.
+makedepends=('cargo' 'libusb' 'python')
+provides=('ruxone-service')
+# They share the settings files. Older ones would undo each other's changes.
+conflicts=("ruxone-us<$pkgver" "ruxoned<$pkgver")
+install=ruxone-pads.install
+# Built from the source of ruxone-us. Point source at the release
+# on GitHub before submitting to AUR.
+source=("ruxone-us-$pkgver.tar.gz")
+sha256sums=('REPLACE_WITH_RELEASE_SHA256')
+
+prepare() {
+  cd "ruxone-us-$pkgver"
+  RUSTUP_TOOLCHAIN=stable cargo fetch --locked --target host-tuple
+}
+
+build() {
+  cd "ruxone-us-$pkgver"
+  RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target cargo build --frozen --release -p ruxone-pads
+  RUSTUP_TOOLCHAIN=stable scripts/crate-licenses.py ruxone-pads > LICENSES-rust.txt
+}
+
+check() {
+  cd "ruxone-us-$pkgver"
+  RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target cargo test --frozen -p ruxone-pads -p ruxone-sysfs -p ruxone-ipc -p ruxone-controller -p ruxone-uinput
+}
+
+package() {
+  cd "ruxone-us-$pkgver"
+  make install-pads DESTDIR="$pkgdir"
+  install -Dm644 README.md NOTICE.md docs/dbus.md -t "$pkgdir/usr/share/doc/$pkgname/"
+  install -Dm644 LICENSES-rust.txt -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

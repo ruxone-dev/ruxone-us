@@ -8,8 +8,9 @@
 #   packaging/ci-build.sh arch IN OUT       release recipe, from those archives
 #   packaging/ci-build.sh arch-git IN OUT   development recipe, from this checkout
 #   packaging/ci-build.sh arch-ruxoned IN OUT  recipe of ruxoned, from those archives
-#   packaging/ci-build.sh rpm IN OUT        Fedora or openSUSE, all three packages
-#   packaging/ci-build.sh deb IN OUT        Debian or Ubuntu, both packages
+#   packaging/ci-build.sh arch-pads IN OUT  recipe of ruxone-pads, from those archives
+#   packaging/ci-build.sh rpm IN OUT        Fedora or openSUSE, all four packages
+#   packaging/ci-build.sh deb IN OUT        Debian or Ubuntu, all three packages
 #
 # IN and OUT are absolute paths.
 set -euo pipefail
@@ -111,8 +112,8 @@ rpm_package() {
     mkdir -p "$top/SOURCES"
     cp "$in/$name.tar.gz" "$in/$name-vendor.tar.gz" "$top/SOURCES/"
     rpmbuild -ba --define "_topdir $top" "$spec"
-    # ruxone-us, ruxoned, ruxone-firmware and the source package.
-    check_packages "$out" 4 "$top"/RPMS/*/*.rpm "$top"/SRPMS/*.rpm
+    # ruxone-us, ruxoned, ruxone-pads, ruxone-firmware and the source package.
+    check_packages "$out" 5 "$top"/RPMS/*/*.rpm "$top"/SRPMS/*.rpm
 }
 
 deb_package() {
@@ -126,8 +127,8 @@ deb_package() {
     cd "$tree"
     apt-get build-dep -y --no-install-recommends ./
     dpkg-buildpackage -b -us -uc
-    # ruxone-us and ruxoned.
-    check_packages "$out" 2 "$work"/*.deb
+    # ruxone-us, ruxoned and ruxone-pads.
+    check_packages "$out" 3 "$work"/*.deb
 }
 
 case $what in
@@ -135,6 +136,7 @@ case $what in
     arch) (($# == 3)) || usage; arch ruxone-us "$2" "$3" ;;
     arch-git) (($# == 3)) || usage; arch ruxone-us-git "$2" "$3" ;;
     arch-ruxoned) (($# == 3)) || usage; arch ruxoned "$2" "$3" ;;
+    arch-pads) (($# == 3)) || usage; arch ruxone-pads "$2" "$3" ;;
     rpm) (($# == 3)) || usage; rpm_package "$2" "$3" ;;
     deb) (($# == 3)) || usage; deb_package "$2" "$3" ;;
     *) usage ;;

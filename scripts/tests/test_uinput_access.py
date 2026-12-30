@@ -10,8 +10,9 @@ import tempfile
 import unittest
 
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-RULES = ("72-ruxone-us.rules", "72-ruxoned.rules")
-CONFIG = "/usr/lib/ruxone-us/uinput-access.conf"
+SHARED = "/usr/lib/ruxone-us/uinput-access.conf"
+OWN = "/usr/lib/ruxone-pads/uinput-access.conf"
+RULES = {"72-ruxone-us.rules": SHARED, "72-ruxoned.rules": SHARED, "72-ruxone-pads.rules": OWN}
 GROUP = 65534  # Names come from the host, also with --root, so a number.
 READ_WRITE = 6
 MASK = "mask"
@@ -53,12 +54,12 @@ class UinputAccess(unittest.TestCase):
         return {single.get(tag) or (named[tag], number): access
                 for tag, access, number in struct.iter_unpack("<HHI", data[4:]) if tag != 0x01}
 
-    def test_both_rules_leave_the_device_with_root(self):
-        for name in RULES:
+    def test_the_rules_leave_the_device_with_root(self):
+        for name, config in RULES.items():
             lines = [line for line in read("data/udev", name).splitlines() if 'KERNEL=="uinput"' in line]
             self.assertEqual(len(lines), 1, name)
             self.assertIn('OWNER="root"', lines[0])
-            self.assertIn(f'RUN+="/usr/bin/systemd-tmpfiles --create {CONFIG}"', lines[0])
+            self.assertIn(f'RUN+="/usr/bin/systemd-tmpfiles --create {config}"', lines[0])
 
     def test_gives_access_to_the_service_only(self):
         self.give()
@@ -95,11 +96,13 @@ class UinputAccess(unittest.TestCase):
     def test_nothing_touches_the_device_before_udev(self):
         # At boot, tmpfiles.d is read before udev sets the group and the mode.
         with tempfile.TemporaryDirectory() as dest:
-            for target in ("install", "install-ruxoned"):
+            for target in ("install", "install-ruxoned", "install-pads"):
                 subprocess.run(["make", "-C", REPO, target, "DESTDIR=" + dest, "AUDIO=no",
-                                "DAEMON=" + shutil.which("true"), "RUXONED=" + shutil.which("true")],
+                                "DAEMON=" + shutil.which("true"), "RUXONED=" + shutil.which("true"),
+                                "PADS=" + shutil.which("true")],
                                check=True, capture_output=True)
-            self.assertTrue(os.path.exists(dest + CONFIG))
+            for config in (SHARED, OWN):
+                self.assertTrue(os.path.exists(dest + config))
             self.assertFalse(os.path.exists(os.path.join(dest, "usr/lib/tmpfiles.d")))
 
     def test_no_device_is_no_fault(self):

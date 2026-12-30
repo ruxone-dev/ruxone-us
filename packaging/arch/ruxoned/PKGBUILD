@@ -12,7 +12,7 @@ depends=('bash' 'coreutils' 'curl' 'dbus' 'glibc' 'kmod' 'libarchive' 'libgcc' '
 makedepends=('cargo' 'libusb' 'python')
 optdepends=('ruxone-dkms: one of the kernel drivers'
             'ruxone-c-dkms: one of the kernel drivers')
-provides=('ruxone-manager1')
+provides=('ruxone-manager1' 'ruxone-service')
 conflicts=('ruxone-us' 'xone-dkms' 'xonedo-dkms' 'xonedo-dkms-git' 'xow' 'xow-git')
 install=ruxoned.install
 # Built from the source of ruxone-us. Point source at the release

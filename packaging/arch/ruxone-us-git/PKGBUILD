@@ -10,7 +10,7 @@ license=('GPL-2.0-or-later')
 depends=('bash' 'coreutils' 'curl' 'dbus' 'glibc' 'libarchive' 'libgcc' 'libpipewire' 'libusb' 'polkit' 'systemd' 'xone-dongle-firmware')
 install=ruxone-us.install
 makedepends=('cargo' 'clang' 'git' 'python')
-provides=("ruxone-us=$pkgver" 'ruxone-manager1')
+provides=("ruxone-us=$pkgver" 'ruxone-manager1' 'ruxone-service')
 conflicts=('ruxoned' 'ruxone-us' 'xone-dkms' 'xonedo-dkms' 'xonedo-dkms-git' 'xow' 'xow-git')
 # Set RUXONE_US_GIT_SOURCE to a Git URL or file:///absolute/path/to/checkout.
 # Use the approved upstream directly in the AUR copy.

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Gamepads of the kernel's driver xpad. While ruxone-pads offers games a tuned
+# copy of one, the driver's own nodes are for the service only, so that games
+# see one pad and not two. A marker file for its USB interface (%b, such as
+# 1-2:1.0) comes and goes with the copy. After 70-uaccess.rules, which adds the
+# tag, and before 73-seat-late.rules, which turns it into access.
+
+# Public: the usual mode, said again for a node that was hidden before. The
+# account owns the node, so that the service can see the layout and rumble.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_JOYSTICK}=="1", SUBSYSTEMS=="usb", DRIVERS=="xpad", OWNER="ruxone-us", MODE="0660"
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="js*", ENV{ID_INPUT_JOYSTICK}=="1", SUBSYSTEMS=="usb", DRIVERS=="xpad", OWNER="ruxone-us", MODE="0664"
+
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*|js*", ENV{ID_INPUT_JOYSTICK}=="1", SUBSYSTEMS=="usb", DRIVERS=="xpad", TEST=="/run/ruxone-pads/hide-%b", OWNER:="ruxone-us", MODE:="0600", TAG-="uaccess"
+
+# The service announces these nodes again when it hides and shows them.
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*|js*", ENV{ID_INPUT_JOYSTICK}=="1", SUBSYSTEMS=="usb", DRIVERS=="xpad", RUN+="/usr/bin/chown ruxone-us /sys%p/uevent"

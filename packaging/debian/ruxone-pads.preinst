@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -e
+
+# For the postinst: it gets the old version also when the package was removed
+# before, so it cannot tell a new installation from an upgrade.
+if [ "$1" = install ] && [ -d /run ]; then
+  : >/run/ruxone-pads.install
+fi
+
+#DEBHELPER#

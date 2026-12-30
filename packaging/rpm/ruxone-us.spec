@@ -57,11 +57,13 @@ Recommends:     pipewire-libs
 %{?systemd_requires}
 # The D-Bus interface org.ruxone.Manager1, which ruxone-apps asks for.
 Provides:       ruxone-manager1
+# Any of our services, also ruxone-pads.
+Provides:       ruxone-service
 # Without it the user downloads the firmware (packaging/README.md).
 %if %{with firmware}
 Recommends:     ruxone-firmware
 %endif
-# All three packages contain the two download scripts, so they are updated together.
+# The packages for the receiver contain the two download scripts, so they are updated together.
 Requires:       (ruxone-firmware = %{version}-%{release} if ruxone-firmware)
 Conflicts:      ruxoned
 Conflicts:      xone-dkms
@@ -105,6 +107,8 @@ Requires:       systemd-udev
 %endif
 %{?systemd_requires}
 Provides:       ruxone-manager1
+# Any of our services, also ruxone-pads.
+Provides:       ruxone-service
 # As in ruxone-us.
 %if %{with firmware}
 Recommends:     ruxone-firmware
@@ -133,6 +137,34 @@ To accept Microsoft's Terms of Use and download it, run
 sudo ruxone-us-fetch-firmware --accept-terms
 https://www.microsoft.com/en-us/legal/terms-of-use
 %endif
+
+%package -n ruxone-pads
+Summary:        Tuning, profiles and button maps for Xbox controllers on a USB cable
+Requires:       bash
+Requires:       coreutils
+Requires:       kmod
+Requires:       polkit
+Requires:       systemd
+%if 0%{?suse_version}
+Requires:       dbus-1
+Requires:       udev
+%else
+Requires:       dbus
+Requires:       systemd-udev
+%endif
+%{?systemd_requires}
+# Not ruxone-manager1: it does nothing for a receiver.
+Provides:       ruxone-service
+# They share the settings files. Older ones would undo each other's changes.
+Conflicts:      ruxone-us < %{version}-%{release}
+Conflicts:      ruxoned < %{version}-%{release}
+
+%description -n ruxone-pads
+ruxone-pads gives controllers that the kernel's driver xpad runs what the status
+and settings apps need: a D-Bus control service with names, tuning, profiles and
+button maps. A controller without settings stays as xpad made it.
+It can stand beside ruxone-us or ruxoned, the services for the Xbox Wireless
+Adapter, and uses the same settings.
 
 %if %{with firmware}
 %package -n ruxone-firmware
@@ -169,14 +201,16 @@ removes the firmware.
 %autosetup -a 1
 
 %build
-CARGO_TARGET_DIR=target cargo build --frozen --release -p ruxone-usd -p ruxone-us-audio -p ruxoned
-mkdir -p licenses/ruxone-us licenses/ruxoned
+CARGO_TARGET_DIR=target cargo build --frozen --release -p ruxone-usd -p ruxone-us-audio -p ruxoned -p ruxone-pads
+mkdir -p licenses/ruxone-us licenses/ruxoned licenses/ruxone-pads
 scripts/crate-licenses.py ruxone-usd ruxone-us-audio > licenses/ruxone-us/LICENSES-rust.txt
 scripts/crate-licenses.py ruxoned > licenses/ruxoned/LICENSES-rust.txt
+scripts/crate-licenses.py ruxone-pads > licenses/ruxone-pads/LICENSES-rust.txt
 
 %install
 make install DESTDIR="%{buildroot}"
 make install-ruxoned DESTDIR="%{buildroot}"
+make install-pads DESTDIR="%{buildroot}"
 %if %{with firmware}
 make install-firmware-download DESTDIR="%{buildroot}"
 # Names only (%%ghost), so that the downloaded files belong to the package.
@@ -238,6 +272,21 @@ if [ "$1" -eq 0 ]; then %{_prefix}/lib/ruxone-us/service-setup remove ruxoned; f
 
 %postun -n ruxoned
 %service_del_postun_without_restart ruxoned.service ruxone-firmware.socket
+
+%pre -n ruxone-pads
+%service_add_pre ruxone-pads.service
+
+%post -n ruxone-pads
+systemd-sysusers %{_sysusersdir}/ruxone-pads.conf
+%service_add_post ruxone-pads.service
+if [ "$1" -eq 1 ]; then %{_prefix}/lib/ruxone-pads/service-setup install ruxone-pads; fi
+
+%preun -n ruxone-pads
+if [ "$1" -eq 0 ]; then %{_prefix}/lib/ruxone-pads/service-setup remove ruxone-pads; fi
+%service_del_preun ruxone-pads.service
+
+%postun -n ruxone-pads
+%service_del_postun_without_restart ruxone-pads.service
 %else
 %post
 %systemd_post ruxone-us.service ruxone-firmware.socket
@@ -275,6 +324,17 @@ if [ "$1" -eq 0 ]; then %{_prefix}/lib/ruxone-us/service-setup remove ruxoned; f
 
 %postun -n ruxoned
 %systemd_postun ruxoned.service ruxone-firmware.socket
+
+%post -n ruxone-pads
+%systemd_post ruxone-pads.service
+if [ "$1" -eq 1 ]; then %{_prefix}/lib/ruxone-pads/service-setup install ruxone-pads; fi
+
+%preun -n ruxone-pads
+if [ "$1" -eq 0 ]; then %{_prefix}/lib/ruxone-pads/service-setup remove ruxone-pads; fi
+%systemd_preun ruxone-pads.service
+
+%postun -n ruxone-pads
+%systemd_postun ruxone-pads.service
 %endif
 
 %if %{with firmware}
@@ -348,6 +408,20 @@ fi
 %{_sysusersdir}/ruxone-us.conf
 %{_datadir}/dbus-1/system.d/org.ruxone.Manager1.conf
 %{_datadir}/polkit-1/actions/org.ruxone.policy
+
+%files -n ruxone-pads
+%license LICENSE licenses/ruxone-pads/LICENSES-rust.txt
+%doc README.md NOTICE.md docs/dbus.md
+%{_bindir}/ruxone-pads
+%dir %{_prefix}/lib/ruxone-pads
+%{_prefix}/lib/ruxone-pads/service-setup
+%{_prefix}/lib/ruxone-pads/uinput-access.conf
+%{_unitdir}/ruxone-pads.service
+%{_udevrulesdir}/72-ruxone-pads.rules
+%{_udevrulesdir}/72-ruxone-pads-hide.rules
+%{_sysusersdir}/ruxone-pads.conf
+%{_datadir}/dbus-1/system.d/org.ruxone.Pads1.conf
+%{_datadir}/polkit-1/actions/org.ruxone.pads.policy
 
 %if %{with firmware}
 %files -n ruxone-firmware

@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+post_install() {
+  usr/lib/ruxone-pads/service-setup install ruxone-pads
+}
+
+pre_remove() {
+  usr/lib/ruxone-pads/service-setup remove ruxone-pads
+}

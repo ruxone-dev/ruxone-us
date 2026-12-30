@@ -10,10 +10,11 @@ override_dh_clean:
 	dh_clean -Xvendor/
 
 override_dh_auto_build:
-	cargo build --frozen --release -p ruxone-usd -p ruxone-us-audio -p ruxoned
-	mkdir -p debian/licenses/ruxone-us debian/licenses/ruxoned
+	cargo build --frozen --release -p ruxone-usd -p ruxone-us-audio -p ruxoned -p ruxone-pads
+	mkdir -p debian/licenses/ruxone-us debian/licenses/ruxoned debian/licenses/ruxone-pads
 	scripts/crate-licenses.py ruxone-usd ruxone-us-audio > debian/licenses/ruxone-us/LICENSES-rust.txt
 	scripts/crate-licenses.py ruxoned > debian/licenses/ruxoned/LICENSES-rust.txt
+	scripts/crate-licenses.py ruxone-pads > debian/licenses/ruxone-pads/LICENSES-rust.txt
 
 override_dh_auto_test:
 ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
@@ -23,11 +24,13 @@ endif
 override_dh_auto_install:
 	$(MAKE) install DESTDIR="$(CURDIR)/debian/ruxone-us"
 	$(MAKE) install-ruxoned DESTDIR="$(CURDIR)/debian/ruxoned"
+	$(MAKE) install-pads DESTDIR="$(CURDIR)/debian/ruxone-pads"
 	install -Dm644 README.md NOTICE.md debian/licenses/ruxone-us/LICENSES-rust.txt -t "$(CURDIR)/debian/ruxone-us/usr/share/doc/ruxone-us/"
 	install -Dm644 README.md NOTICE.md docs/dbus.md debian/licenses/ruxoned/LICENSES-rust.txt -t "$(CURDIR)/debian/ruxoned/usr/share/doc/ruxoned/"
+	install -Dm644 README.md NOTICE.md docs/dbus.md debian/licenses/ruxone-pads/LICENSES-rust.txt -t "$(CURDIR)/debian/ruxone-pads/usr/share/doc/ruxone-pads/"
 	dh_installsysusers
 	# Ubuntu's needrestart would restart them after an upgrade.
-	for name in ruxone-us ruxoned; do install -Dm644 debian/$$name.needrestart.conf "debian/$$name/etc/needrestart/conf.d/$$name.conf" || exit 1; done
+	for name in ruxone-us ruxoned ruxone-pads; do install -Dm644 debian/$$name.needrestart.conf "debian/$$name/etc/needrestart/conf.d/$$name.conf" || exit 1; done
 
 # Headset sound runs only where PipeWire does, so its library is no hard
 # dependency. With one, apt can find that ruxone-us does not fit while ruxoned
@@ -44,5 +47,6 @@ override_dh_installsystemduser:
 override_dh_installsystemd:
 	dh_installsystemd -pruxone-us --no-enable --no-start --no-restart-after-upgrade --no-stop-on-upgrade ruxone-us.service
 	dh_installsystemd -pruxoned --no-enable --no-start --no-restart-after-upgrade --no-stop-on-upgrade ruxoned.service
+	dh_installsystemd -pruxone-pads --no-enable --no-start --no-restart-after-upgrade --no-stop-on-upgrade ruxone-pads.service
 	# Holds no receiver, so it may restart; stopped on removal.
-	dh_installsystemd --no-enable ruxone-firmware.socket
+	dh_installsystemd -Nruxone-pads --no-enable ruxone-firmware.socket
