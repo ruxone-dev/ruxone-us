@@ -59,7 +59,7 @@ Use the shared `rpm/ruxone-us.spec`, which builds `ruxone-us`, `ruxoned` and `ru
 
 openSUSE sets no `dist` as Fedora does (`.fc45`), so the spec sets it to `.opensuse`. Otherwise nothing in the name of a downloaded file would say what it is for: `ruxone-us-0.2.0-1.opensuse.x86_64.rpm`. A build service that sets its own keeps it.
 
-**COPR** builds from the source package (`.src.rpm`) that the same recipe makes, one for ruxone-us and one for ruxone-apps. The project is [`vectorwpl/ruxone`](https://copr.fedorainfracloud.org/coprs/vectorwpl/ruxone/), for x86_64; [Installing](../docs/install.md#fedora-from-copr) has the commands for users. It was created once, after signing in at [copr.fedorainfracloud.org](https://copr.fedorainfracloud.org/), with the token from [its API page](https://copr.fedorainfracloud.org/api/) in `~/.config/copr`:
+**COPR** builds from the source package (`.src.rpm`) that the same recipe makes, one each for ruxone-us, ruxone-apps, ruxone and ruxone-c. The project is [`vectorwpl/ruxone`](https://copr.fedorainfracloud.org/coprs/vectorwpl/ruxone/), for x86_64; [Installing](../docs/install.md#fedora-from-copr) has the commands for users. It was created once, after signing in at [copr.fedorainfracloud.org](https://copr.fedorainfracloud.org/), with the token from [its API page](https://copr.fedorainfracloud.org/api/) in `~/.config/copr`:
 
 ```sh
 copr-cli create --chroot fedora-44-x86_64 --chroot fedora-45-x86_64 --enable-net off ruxone
@@ -70,11 +70,13 @@ For each release, upload the source packages of that release:
 ```sh
 copr-cli build ruxone ruxone-us-VERSION-1.fc45.src.rpm
 copr-cli build ruxone ruxone-apps-VERSION-1.fc45.src.rpm
+copr-cli build ruxone ruxone-dkms-VERSION-1.fc45.src.rpm
+copr-cli build ruxone ruxone-c-dkms-VERSION-1.fc45.src.rpm
 ```
 
-The website can do it, too: **New Build** takes the addresses of the two files on the release pages.
+The website can do it, too: **New Build** takes the addresses of the files on the release pages.
 
-There the recipe leaves `ruxone-firmware` out, because COPR sets the macro `copr_username`; `--without firmware` does the same elsewhere. COPR does not allow packages that download proprietary files while they are built, and Fedora has not been asked about one that does so when it is installed. `ruxone-us` and `ruxoned` from COPR print the command that downloads the firmware after you accepted Microsoft's terms (`sudo ruxone-us-fetch-firmware --accept-terms`), and the desktop app can do it, too. The kernel modules ruxone and ruxone-c have recipes of their own in their repositories; they are not in COPR yet.
+There the recipe leaves `ruxone-firmware` out, because COPR sets the macro `copr_username`; `--without firmware` does the same elsewhere. COPR does not allow packages that download proprietary files while they are built, and Fedora has not been asked about one that does so when it is installed. `ruxone-us` and `ruxoned` from COPR print the command that downloads the firmware after you accepted Microsoft's terms (`sudo ruxone-us-fetch-firmware --accept-terms`), and the desktop app can do it, too. The kernel modules ruxone and ruxone-c have recipes of their own in their repositories.
 
 Whoever has `ruxone-firmware` from another build, for example from a GitHub release, has to remove it before changing to COPR, because it must have the same version as `ruxone-us` or `ruxoned`. Run `sudo dnf remove --no-autoremove ruxone-firmware`, install from COPR, then download the firmware with the command above: removing the package removes the firmware, too.
 

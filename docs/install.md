@@ -55,7 +55,7 @@ The last command accepts the [Microsoft Terms of Use](https://www.microsoft.com/
 
 Linux's Wi-Fi driver `mt76x2u` takes the receivers `045e:02fe` and `045e:02e6` first. For `ruxone-us`, do steps 1 and 2 of the [README](../README.md#install) as well: switch it off, restart, plug the receiver in again.
 
-With the kernel drivers ruxone and ruxone-c, install `ruxoned` in place of `ruxone-us` and leave `mt76x2u` on. Those drivers are not in COPR. The packages were installed in clean containers of both Fedora versions, not yet used with a real receiver.
+With the kernel drivers ruxone and ruxone-c, install `ruxoned` in place of `ruxone-us` and leave `mt76x2u` on. Those drivers are in COPR, too, as `ruxone-dkms` and `ruxone-c-dkms`; [ruxone](https://github.com/ruxone-dev/ruxone#fedora-from-copr) and [ruxone-c](https://github.com/ruxone-dev/ruxone-c#fedora-from-copr) have the commands. The packages were installed and updated in clean containers of both Fedora versions, not yet used with a real receiver.
 
 ## ruxoned
 
