@@ -38,6 +38,14 @@ jobs:
           path: ${{ runner.temp }}/out/
           if-no-files-found: error
           retention-days: 3
+      # What the openSUSE Build Service fetches from the release.
+      - run: mkdir "$RUNNER_TEMP/build-service" && packaging/build-service.sh ruxone-us "$RUNNER_TEMP/out" "$RUNNER_TEMP/build-service"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-service
+          path: ${{ runner.temp }}/build-service/
+          if-no-files-found: error
+          retention-days: 3
 
   package:
     needs: sources
