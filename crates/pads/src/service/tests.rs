@@ -417,6 +417,14 @@ fn failures_leave_the_drivers_gamepad() {
         set(&mut bench.kernel.0.borrow_mut(), false);
         assert_eq!(device(&bench.run(40)), COPY, "{name}");
     }
+
+    // Each try disconnects the gamepad, so they become rare.
+    let mut bench = Bench::new("often");
+    bench.kernel.0.borrow_mut().copy_fails = true;
+    bench.deadzone(20);
+    bench.run(600);
+    let tries = bench.log().iter().filter(|what| **what == "hide").count();
+    assert_eq!(tries, 5);
 }
 
 #[test]

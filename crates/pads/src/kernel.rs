@@ -10,6 +10,7 @@ use std::fs;
 use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use ruxone_controller::{Gamepad as Layout, Profile, RawSticks};
 use ruxone_sysfs::{announce, entries, write_once_ours};
@@ -21,6 +22,8 @@ use crate::find::{Gamepad, gamepads};
 const MARKERS: &str = "/run/ruxone-pads";
 const PREFIX: &str = "hide-";
 const ENODEV: i32 = 19;
+const SET_UP_TRIES: u32 = 3;
+const SET_UP_PAUSE: Duration = Duration::from_millis(300);
 
 /// What the driver's device can do.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -224,10 +227,25 @@ fn reconnect(sys: &Path, interface: &str) -> io::Result<()> {
         .join("bus/usb/devices")
         .join(device)
         .join("bConfigurationValue");
-    let now = fs::read_to_string(&file)?;
-    // Empty after a try that failed half way.
-    let value = Some(now.trim()).filter(|v| !v.is_empty()).unwrap_or("1");
-    write_once_ours(&file, value)
+    let mut left = SET_UP_TRIES;
+    loop {
+        let now = fs::read_to_string(&file)?;
+        // Empty after a try that failed half way: then it has no input devices
+        // at all, so do not leave it like that.
+        let value = Some(now.trim()).filter(|v| !v.is_empty()).unwrap_or("1");
+        left -= 1;
+        match write_once_ours(&file, value) {
+            Err(e) if left > 0 && !gone(&e) && e.kind() != io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(SET_UP_PAUSE);
+            }
+            result => return result,
+        }
+    }
+}
+
+/// It left, or leaves just now.
+fn gone(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(ENODEV)
 }
 
 /// Public nodes for the controller at `interface`, which has no marker any
@@ -235,8 +253,7 @@ fn reconnect(sys: &Path, interface: &str) -> io::Result<()> {
 fn bring_back(sys: &Path, interface: &str) -> bool {
     match reconnect(sys, interface) {
         Ok(()) => true,
-        // It left, or leaves just now.
-        Err(e) if e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(ENODEV) => false,
+        Err(e) if gone(&e) => false,
         Err(e) => {
             eprintln!("cannot reconnect a controller, so a game may need a restart: {e}");
             for pad in gamepads(sys) {
@@ -253,7 +270,9 @@ fn bring_back(sys: &Path, interface: &str) -> bool {
 /// The mark tells `72-ruxone-pads.rules` not to start the service for them; it
 /// goes with the runtime directory, once udev is through (the unit waits).
 pub fn end(sys: &Path) -> io::Result<()> {
-    fs::write(Path::new(MARKERS).join("ending"), "")?;
+    if let Err(e) = fs::write(Path::new(MARKERS).join("ending"), "") {
+        eprintln!("the service may start again for its controllers: {e}");
+    }
     reveal(sys)
 }
 

@@ -21,8 +21,10 @@ const UDEV_WAIT: Duration = Duration::from_secs(5);
 /// How long a controller without settings keeps its copy: whoever drags a
 /// slider through its default must not lose the gamepad on the way.
 const GIVE_BACK: Duration = Duration::from_secs(10);
-/// How long to wait after a copy that did not work.
+/// How long to wait after a copy that did not work. Twice as long after each
+/// more, because every try disconnects the gamepad for a moment.
 const RETRY: Duration = Duration::from_secs(30);
+const MOST_DOUBLED: u32 = 5;
 /// `TestRumble`, as in `ruxone-usd`: both motors at half strength.
 const TEST_LEVEL: u16 = 0x8000;
 const TEST_MS: u16 = 600;
@@ -57,6 +59,8 @@ pub struct Pad {
     unneeded: Option<Instant>,
     /// No copy before this time.
     not_before: Option<Instant>,
+    /// Copies that did not work.
+    failures: u32,
     /// What was last logged.
     failure: String,
     /// The driver's own device, while somebody watches its sticks or a test
@@ -81,6 +85,7 @@ impl Pad {
             wanted: false,
             unneeded: None,
             not_before: None,
+            failures: 0,
             failure: String::new(),
             own: None,
             rumbles_until: None,
@@ -282,6 +287,8 @@ impl Pad {
     fn give_up(&mut self, kernel: &dyn Kernel, now: Instant, error: &io::Error) {
         self.show(kernel, now);
         self.put_off(now, error);
+        self.not_before = Some(now + RETRY * 2u32.pow(self.failures.min(MOST_DOUBLED)));
+        self.failures += 1;
     }
 
     fn put_off(&mut self, now: Instant, error: &io::Error) {
