@@ -5232,6 +5232,17 @@ mod tests {
         expire_guides(&mut session);
         assert_eq!(shown(BTN_MODE), [1, 0]);
         assert_eq!(control.0.borrow().3.len(), 1);
+        // Pressed together, and View came first.
+        view(&mut session, true);
+        guide(&mut session, 1);
+        serve_control(&mut RecIo::default(), &log, &mut session);
+        assert_eq!(control.0.borrow().3.len(), 2);
+        guide(&mut session, 0);
+        view(&mut session, false);
+        assert_eq!(
+            (shown(BTN_MODE), shown(BTN_SELECT)),
+            (vec![1, 0], vec![1, 0])
+        );
     }
 
     /// Eight controllers (the number Microsoft documents): own slots,

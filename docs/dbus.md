@@ -224,7 +224,8 @@ Games and Steam act on Guide themselves, so the service holds Guide back until i
 - With the profile button, games see neither of the two.
 - With any other button, or held for half a second, games get Guide from then on, before that button. The profile button still works, but games have seen Guide.
 - Pressed and let go alone, games get it when it is let go, as a press of about 50 ms.
-- With the profile button held first, games get both as usual.
+- With the profile button pressed up to 100 ms before Guide, as happens when both are pressed together, the profile changes and games do not see Guide. They have seen the profile button by then, and it is let go for them.
+- With the profile button held for longer before Guide, games get both as usual.
 
 With `off`, or with one profile only, Guide is not held back.
 

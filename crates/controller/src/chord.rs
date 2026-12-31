@@ -7,6 +7,11 @@
 //! other button, after [`GuideWait::Press`] or let go alone, they get it.
 //! Let go alone it was never shown, so it is then shown as pressed for
 //! [`GuideWait::Release`], long enough for a game that looks once per frame.
+//!
+//! The controller sends Guide in a message of its own, so of two buttons
+//! pressed together either can come first. Guide that follows the profile
+//! button within [`GuideWait::Together`] counts as pressed with it. Games
+//! have seen the profile button by then, and it is let go for them.
 
 use core::time::Duration;
 
@@ -22,6 +27,8 @@ pub enum GuideWait {
     Press,
     /// Was let go: shown as pressed for a moment.
     Release,
+    /// Not held yet: the profile button was just pressed.
+    Together,
 }
 
 impl GuideWait {
@@ -31,6 +38,7 @@ impl GuideWait {
         Duration::from_millis(match self {
             Self::Press => 500,
             Self::Release => 50,
+            Self::Together => 100,
         })
     }
 }
@@ -56,6 +64,8 @@ pub(crate) struct Chord {
     before: u32,
     /// The profile button is held since it changed the profile: not shown.
     eaten: bool,
+    /// The profile button is held and was pressed just now, without Guide.
+    fresh: bool,
     wanted: bool,
 }
 
@@ -67,6 +77,7 @@ impl Chord {
         guide: Guide::Plain,
         before: 0,
         eaten: false,
+        fresh: false,
         wanted: false,
     };
 
@@ -104,9 +115,16 @@ impl Chord {
         let guide = pressed & GUIDE_BIT != 0;
         if pressed & button == 0 {
             self.eaten = false;
+            self.fresh = false;
+        } else if new & button != 0 {
+            self.fresh = self.guide != Guide::Tap;
         }
-        if new & GUIDE_BIT != 0 {
-            // With the profile button held before it, Guide is a game's.
+        if new & GUIDE_BIT != 0 && self.fresh {
+            self.wanted = true;
+            self.eaten = true;
+            self.guide = Guide::Used;
+        } else if new & GUIDE_BIT != 0 {
+            // With the profile button held for longer, Guide is a game's.
             self.guide = if pressed & button == 0 && self.guide != Guide::Tap {
                 Guide::Waiting
             } else {
@@ -126,6 +144,7 @@ impl Chord {
                 Guide::Used | Guide::Plain => Guide::Plain,
             };
         }
+        self.fresh &= !guide;
         let mut shown = pressed;
         if self.eaten {
             shown &= !button;
@@ -142,14 +161,17 @@ impl Chord {
         match self.guide {
             Guide::Waiting => Some(GuideWait::Press),
             Guide::Tap => Some(GuideWait::Release),
+            Guide::Plain | Guide::Used if self.fresh => Some(GuideWait::Together),
             Guide::Plain | Guide::Used => None,
         }
     }
 
     /// The time of [`Self::wait`] is over.
     pub fn due(&mut self) {
-        if self.wait().is_some() {
-            self.guide = Guide::Plain;
+        match self.wait() {
+            Some(GuideWait::Together) => self.fresh = false,
+            Some(_) => self.guide = Guide::Plain,
+            None => {}
         }
     }
 
@@ -255,9 +277,42 @@ mod tests {
         assert_eq!(c.shown(A), A | G);
         c.due();
         assert_eq!(c.shown(0), 0);
-        // The profile button first: both are the game's.
+        // The profile button held before: both are the game's.
         assert_eq!(c.shown(V), V);
+        c.due();
         assert_eq!(c.shown(V | G), V | G);
+        assert!(!c.take_wanted());
+    }
+
+    #[test]
+    fn pressed_together() {
+        // The profile button came first, by a moment.
+        let mut c = chord();
+        assert_eq!(c.shown(V), V);
+        assert_eq!(c.wait(), Some(GuideWait::Together));
+        assert_eq!(c.shown(V | A), V | A, "other input goes on meanwhile");
+        assert_eq!(c.shown(V | A | G), A, "let go for games, without Guide");
+        assert_eq!(c.wait(), None);
+        assert!(c.take_wanted());
+        assert_eq!(c.shown(V | G), 0);
+        assert!(!c.take_wanted(), "once");
+        // Guide stays held: the next press is the next profile.
+        assert_eq!(c.shown(G), 0);
+        assert_eq!(c.shown(G | V), 0);
+        assert!(c.take_wanted());
+        assert_eq!(c.shown(V), 0);
+        assert_eq!(c.wait(), None);
+        assert_eq!(c.shown(0), 0);
+        // Both in one report.
+        assert_eq!(c.shown(G | V), 0);
+        assert!(c.take_wanted());
+        assert_eq!(c.shown(0), 0);
+        // Let go before Guide came, it was a press of its own.
+        assert_eq!(c.shown(V), V);
+        assert_eq!(c.shown(0), 0);
+        assert_eq!(c.wait(), None);
+        assert_eq!(c.shown(G), 0);
+        assert_eq!(c.wait(), Some(GuideWait::Press));
         assert!(!c.take_wanted());
     }
 
