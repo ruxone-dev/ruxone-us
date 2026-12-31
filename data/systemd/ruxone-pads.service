@@ -21,6 +21,8 @@ ExecStart=/usr/bin/ruxone-pads
 # just connected, udev must have given the account its uevent file first.
 ExecStopPost=-/usr/bin/udevadm settle --timeout=10
 ExecStopPost=/usr/bin/ruxone-pads --reveal
+# They connect again for that, which must not start the service (ruxone-pads.rules).
+ExecStopPost=-/usr/bin/udevadm settle --timeout=10
 Restart=on-failure
 
 NoNewPrivileges=yes

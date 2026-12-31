@@ -30,7 +30,7 @@ const TEST_MS: u16 = 600;
 enum Stage {
     /// Games use the driver's gamepad.
     Untouched,
-    /// udev was asked to hide that at this time.
+    /// It was asked at this time to come back hidden.
     Hiding(Instant),
     /// Games use the copy.
     Copied(Box<dyn Tuned>),
@@ -48,6 +48,8 @@ pub struct Pad {
     /// When to try again to open it.
     look_again: Option<Instant>,
     stage: Stage,
+    /// Since when its driver makes it anew, because this service asked for it.
+    away: Option<Instant>,
     profile: Profile,
     /// It has a setting that changes input or rumble.
     wanted: bool,
@@ -74,6 +76,7 @@ impl Pad {
             abilities: None,
             look_again: None,
             stage: Stage::Untouched,
+            away: None,
             profile: Profile::default(),
             wanted: false,
             unneeded: None,
@@ -84,17 +87,30 @@ impl Pad {
         }
     }
 
-    /// The kernel makes a gamepad's nodes one after the other. udev may have
-    /// seen a late one before the marker, so ask for that one again.
-    pub fn seen(&mut self, kernel: &dyn Kernel, nodes: Vec<PathBuf>) {
-        let old = std::mem::replace(&mut self.gamepad.nodes, nodes);
+    /// The kernel makes a gamepad's nodes one after the other.
+    pub fn seen(&mut self, nodes: Vec<PathBuf>) {
+        self.gamepad.nodes = nodes;
+    }
+
+    /// It is gone because this service asked for it, and still has time to
+    /// come back.
+    pub fn returns(&self, now: Instant) -> bool {
+        self.away
+            .is_some_and(|since| now.duration_since(since) < UDEV_WAIT)
+    }
+
+    /// Whether `gamepad` is this one after that.
+    pub fn is_back(&self, gamepad: &Gamepad, now: Instant) -> bool {
+        self.returns(now) && self.gamepad.same_controller(gamepad)
+    }
+
+    pub fn back(&mut self, gamepad: Gamepad, now: Instant) {
+        self.gamepad = gamepad;
+        self.away = None;
         if matches!(self.stage, Stage::Untouched) {
-            return;
-        }
-        let nodes = self.gamepad.nodes.iter();
-        let new: Vec<_> = nodes.filter(|n| !old.contains(n)).cloned().collect();
-        if !new.is_empty() {
-            kernel.hide_later(&new);
+            // Its new node is root's until udev has given it to this service.
+            self.since = now;
+            self.abilities = None;
         }
     }
 
@@ -105,6 +121,9 @@ impl Pad {
     /// Take in what changed since the last look; whether apps see any of it.
     pub fn step(&mut self, kernel: &dyn Kernel, store: &TuningStore, now: Instant) -> bool {
         let mut changed = false;
+        if self.away.is_some() && matches!(self.stage, Stage::Untouched) {
+            return false;
+        }
         if self.abilities.is_none() || self.look_again.is_some_and(|at| now >= at) {
             let Some(abilities) = self.look(kernel, now) else {
                 return false;
@@ -126,6 +145,10 @@ impl Pad {
                 }
             }
         }
+        // What this look did may have sent it away.
+        if self.away.is_some() && matches!(self.stage, Stage::Untouched) {
+            return true;
+        }
         changed | self.follow(kernel, now)
     }
 
@@ -135,10 +158,12 @@ impl Pad {
                 self.look_again = None;
                 self.failure.clear();
                 // It took the place of a hidden one before anybody looked.
+                let abilities = own.abilities();
+                drop(own);
                 if kernel.left_hidden(&self.gamepad) {
-                    kernel.show(&self.gamepad);
+                    self.show(kernel, now);
                 }
-                Some(own.abilities())
+                Some(abilities)
             }
             // A new node is root's until udev has given it to this service.
             Err(_) if now.duration_since(self.since) < UDEV_WAIT => None,
@@ -168,17 +193,20 @@ impl Pad {
                     self.put_off(now, &e);
                     return false;
                 }
+                self.own = None;
+                self.rumbles_until = None;
                 if let Err(e) = kernel.hide(&self.gamepad) {
                     self.give_up(kernel, now, &e);
-                    return false;
+                    return true;
                 }
                 self.stage = Stage::Hiding(now);
+                self.away = Some(now);
                 true
             }
             Stage::Hiding(since) => {
                 let late = now.duration_since(*since) >= UDEV_WAIT;
                 if !self.wanted {
-                    self.show(kernel);
+                    self.show(kernel, now);
                     return true;
                 }
                 let copy = match kernel.hidden(&self.gamepad) {
@@ -222,7 +250,7 @@ impl Pad {
                     Err(e) => self.give_up(kernel, now, &e),
                     // The controller leaves; if not, it is tried again.
                     Ok(()) => {
-                        self.show(kernel);
+                        self.show(kernel, now);
                         self.not_before = Some(now + RETRY);
                     }
                 }
@@ -236,21 +264,23 @@ impl Pad {
                 if now.duration_since(*self.unneeded.get_or_insert(now)) < GIVE_BACK {
                     return false;
                 }
-                self.show(kernel);
+                self.show(kernel, now);
                 true
             }
         }
     }
 
     /// The copy goes first, then the driver's gamepad is public again.
-    fn show(&mut self, kernel: &dyn Kernel) {
+    fn show(&mut self, kernel: &dyn Kernel, now: Instant) {
         self.stage = Stage::Untouched;
         self.unneeded = None;
-        kernel.show(&self.gamepad);
+        self.own = None;
+        self.rumbles_until = None;
+        self.away = kernel.show(&self.gamepad).then_some(now);
     }
 
     fn give_up(&mut self, kernel: &dyn Kernel, now: Instant, error: &io::Error) {
-        self.show(kernel);
+        self.show(kernel, now);
         self.put_off(now, error);
     }
 
@@ -268,10 +298,10 @@ impl Pad {
         }
     }
 
-    /// It left, or the service stops.
-    pub fn leave(&mut self, kernel: &dyn Kernel) {
+    /// It left.
+    pub fn leave(&mut self, kernel: &dyn Kernel, now: Instant) {
         if !matches!(self.stage, Stage::Untouched) {
-            self.show(kernel);
+            self.show(kernel, now);
         }
     }
 
@@ -321,7 +351,7 @@ impl Pad {
     pub fn info(&self, kernel: &dyn Kernel) -> ControllerInfo {
         let known = self.abilities.is_some();
         let input_device = match &self.stage {
-            _ if !known => String::new(),
+            _ if !known || self.away.is_some() => String::new(),
             Stage::Untouched => format!("/dev/input/{}", self.gamepad.event),
             Stage::Hiding(_) => String::new(),
             Stage::Copied(copy) => copy

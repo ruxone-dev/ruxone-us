@@ -13,7 +13,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use kernel::{Linux, reveal};
+use kernel::{Linux, end, reveal};
 use ruxone_ipc::names::NameStore;
 use ruxone_ipc::server::{Bus, Config, KernelFeatures, Server, StartError};
 use ruxone_ipc::tuning::TuningStore;
@@ -106,7 +106,7 @@ fn main() -> ExitCode {
     let result = match args.next().as_deref() {
         None => serve(sys, Path::new(STATE_DIR)),
         // For the unit's ExecStopPost=.
-        Some("--reveal") => reveal(sys).map_err(Into::into),
+        Some("--reveal") => end(sys).map_err(Into::into),
         Some("--version" | "-V") => {
             println!("ruxone-pads {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;

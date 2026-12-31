@@ -73,22 +73,25 @@ pub fn announce(nodes: &[PathBuf], actions: &[&str]) {
     for node in nodes {
         let file = node.join("uevent");
         for action in actions {
-            let start = Instant::now();
-            // Without root, udev may still be about to give the file to us.
-            let result = loop {
-                match fs::write(&file, action) {
-                    Err(e)
-                        if e.kind() == io::ErrorKind::PermissionDenied
-                            && start.elapsed() < UDEV_WAIT =>
-                    {
-                        std::thread::sleep(Duration::from_millis(20));
-                    }
-                    result => break result,
-                }
-            };
-            if let Err(e) = result {
+            if let Err(e) = write_once_ours(&file, action) {
                 eprintln!("cannot ask udev to update a kernel input node: {e}");
             }
+        }
+    }
+}
+
+/// Write to a file that a udev rule gives to this account. Without root, udev
+/// may still be about to do so.
+pub fn write_once_ours(file: &Path, text: &str) -> io::Result<()> {
+    let start = Instant::now();
+    loop {
+        match fs::write(file, text) {
+            Err(e)
+                if e.kind() == io::ErrorKind::PermissionDenied && start.elapsed() < UDEV_WAIT =>
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            result => return result,
         }
     }
 }

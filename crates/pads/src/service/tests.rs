@@ -21,6 +21,11 @@ struct State {
     taken: bool,
     /// udev does not follow a marker.
     no_rules: bool,
+    /// The controller cannot be set up again, or does not come back from it.
+    no_reconnect: bool,
+    lost: bool,
+    /// Where the gamepads are.
+    sys: PathBuf,
     copy_fails: bool,
     copy_ended: bool,
     /// Interfaces with a marker.
@@ -35,6 +40,22 @@ struct State {
 
 #[derive(Clone, Default)]
 struct Fake(Rc<RefCell<State>>);
+
+impl State {
+    /// The driver makes the gamepad anew; its new input device.
+    fn reconnect(&self, pad: &Gamepad) -> PathBuf {
+        let class = self.sys.join("class/input");
+        fs::remove_dir_all(&class).unwrap();
+        fs::remove_file(self.sys.join("devices/1-2/1-2:1.0/driver")).unwrap();
+        fs::remove_dir_all(&pad.input).unwrap();
+        let name = pad.input.file_name().unwrap().to_str().unwrap();
+        let number: u32 = name.strip_prefix("input").unwrap().parse().unwrap();
+        if self.lost {
+            return PathBuf::new();
+        }
+        plug(&self.sys, &pad.interface, "xpad", number + 10).unwrap()
+    }
+}
 
 struct Device(Fake);
 
@@ -130,28 +151,33 @@ impl Kernel for Fake {
     fn hide(&self, pad: &Gamepad) -> io::Result<()> {
         let mut state = self.0.borrow_mut();
         state.marked.push(pad.interface.clone());
-        if !state.no_rules {
-            state.closed.push(pad.input.clone());
-        }
         state.log.push("hide");
+        if state.no_reconnect {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let new = state.reconnect(pad);
+        if !state.no_rules {
+            state.closed.push(new);
+        }
         Ok(())
-    }
-    fn hide_later(&self, nodes: &[PathBuf]) {
-        assert_eq!(nodes.len(), 1);
-        self.0.borrow_mut().log.push("hide later");
     }
     fn hidden(&self, pad: &Gamepad) -> io::Result<bool> {
         Ok(self.0.borrow().closed.contains(&pad.input))
     }
-    fn show(&self, pad: &Gamepad) {
+    fn show(&self, pad: &Gamepad) -> bool {
         let mut state = self.0.borrow_mut();
         state.marked.retain(|m| *m != pad.interface);
-        if pad.input.exists() {
-            state.closed.retain(|c| *c != pad.input);
-            state.log.push("show");
-        } else {
+        let there = gamepads(&state.sys);
+        let Some(now) = there.iter().find(|p| p.interface == pad.interface) else {
             state.log.push("no marker");
+            return false;
+        };
+        state.log.push("show");
+        if state.no_reconnect {
+            return false;
         }
+        state.reconnect(now);
+        true
     }
     fn left_hidden(&self, pad: &Gamepad) -> bool {
         let state = self.0.borrow();
@@ -186,6 +212,7 @@ impl Bench {
         plug(&sys, "1-2:1.0", "xpad", 7).unwrap();
         fs::write(sys.join("devices/1-2/serial"), "FIXTURE-SERIAL\n").unwrap();
         let kernel = Fake::default();
+        kernel.0.borrow_mut().sys.clone_from(&sys);
         let store = TuningStore::in_memory();
         let secret = IdentityKey::from_bytes([1; 32]);
         Self {
@@ -199,8 +226,8 @@ impl Bench {
 
     /// Go on for `seconds`, with a look at sysfs.
     fn run(&mut self, seconds: u64) -> Snapshot {
-        self.service.found(gamepads(&self.sys), || {}, self.now);
         for _ in 0..=seconds * 20 {
+            self.service.found(gamepads(&self.sys), || {}, self.now);
             self.service.step(self.now);
             self.now += TICK;
         }
@@ -236,8 +263,12 @@ impl Drop for Bench {
     }
 }
 
-const OWN: &str = "/dev/input/event7";
 const COPY: &str = "/dev/input/event99";
+
+/// The driver's gamepad, as it is there now.
+fn own(bench: &Bench) -> String {
+    format!("/dev/input/{}", gamepads(&bench.sys)[0].event)
+}
 
 fn device(snapshot: &Snapshot) -> &str {
     &snapshot.controllers[0].input_device
@@ -252,8 +283,9 @@ fn offers(snapshot: &Snapshot, feature: &str) -> bool {
 fn untouched_until_a_setting_and_given_back_after_it() {
     let mut bench = Bench::new("settings");
     let snapshot = bench.run(60);
+    let key = snapshot.controllers[0].key;
     assert_eq!(snapshot.controllers[0].state, ControllerState::Connected);
-    assert_eq!(device(&snapshot), OWN);
+    assert_eq!(device(&snapshot), own(&bench));
     assert!(offers(&snapshot, "tuning") && offers(&snapshot, "serial"));
     // A name or a Guide light changes no input.
     bench
@@ -300,7 +332,9 @@ fn untouched_until_a_setting_and_given_back_after_it() {
     assert_eq!(device(&bench.run(20)), COPY);
     store.update_settings(&id, |s| s.remove("Race")).unwrap();
     assert_eq!(device(&bench.run(5)), COPY);
-    assert_eq!(device(&bench.run(20)), OWN);
+    let snapshot = bench.run(20);
+    assert_eq!(device(&snapshot), own(&bench));
+    assert_eq!(snapshot.controllers[0].key, key, "it never left");
     // The copy goes before the driver's gamepad comes back.
     assert_eq!(bench.log(), ["copy gone", "show"]);
     assert!(bench.kernel.0.borrow().marked.is_empty());
@@ -336,39 +370,34 @@ fn settings_are_back_after_a_replug() {
     bench.kernel.0.borrow_mut().closed.push(input.clone());
     bench.log();
     let third = bench.run(1);
-    assert_eq!(device(&third), "/dev/input/event9");
-    assert_eq!(bench.log(), ["copy gone", "no marker", "show"]);
-    assert!(!bench.kernel.0.borrow().closed.contains(&input));
+    assert_eq!(device(&third), own(&bench));
+    assert_eq!(bench.log()[..2], ["copy gone", "show"]);
+    assert!(!input.exists() && gamepads(&bench.sys).len() == 1);
+    let now = gamepads(&bench.sys)[0].input.clone();
+    assert!(!bench.kernel.0.borrow().closed.contains(&now));
 }
 
+/// It is asked to come back and does not, or the cable is pulled then.
 #[test]
-fn a_node_that_comes_late_is_hidden_too() {
-    let mut bench = Bench::new("late");
-    let input = bench.sys.join("devices/1-2/1-2:1.0/input/input7");
-    let js = |name: &str| {
-        let node = input.join(name);
-        fs::create_dir(&node).unwrap();
-        std::os::unix::fs::symlink("/sys/class/input", node.join("subsystem")).unwrap();
-    };
-    bench.run(1);
-    js("js0");
-    bench.run(1);
-    assert!(bench.log().is_empty(), "public as the driver made it");
+fn a_controller_that_does_not_come_back() {
+    let mut bench = Bench::new("lost");
+    bench.kernel.0.borrow_mut().lost = true;
     bench.deadzone(20);
-    bench.run(1);
-    assert_eq!(bench.log(), ["hide", "copy"]);
-    js("js1");
-    bench.run(3);
-    assert_eq!(bench.log(), ["hide later"]);
+    let snapshot = bench.run(1);
+    assert_eq!(device(&snapshot), "", "it may still come");
+    assert!(bench.run(10).controllers.is_empty());
+    assert_eq!(bench.log(), ["hide", "no marker"]);
+    assert!(bench.kernel.0.borrow().marked.is_empty());
 }
 
 /// Whatever fails: the driver's gamepad is there, and it is tried again.
 #[test]
 fn failures_leave_the_drivers_gamepad() {
     type Break = fn(&mut State, bool);
-    let cases: [(&str, Break, &[&str]); 4] = [
+    let cases: [(&str, Break, &[&str]); 5] = [
         // Taken by another program: not even hidden.
         ("taken", |s, on| s.taken = on, &[]),
+        ("reconnect", |s, on| s.no_reconnect = on, &["hide", "show"]),
         ("rules", |s, on| s.no_rules = on, &["hide", "show"]),
         ("copy", |s, on| s.copy_fails = on, &["hide", "show"]),
         (
@@ -381,7 +410,8 @@ fn failures_leave_the_drivers_gamepad() {
         let mut bench = Bench::new(name);
         set(&mut bench.kernel.0.borrow_mut(), true);
         bench.deadzone(20);
-        assert_eq!(device(&bench.run(10)), OWN, "{name}");
+        let snapshot = bench.run(20);
+        assert_eq!(device(&snapshot), own(&bench), "{name}");
         assert_eq!(bench.log(), expected, "{name}");
         assert!(bench.kernel.0.borrow().marked.is_empty(), "{name}");
         set(&mut bench.kernel.0.borrow_mut(), false);
@@ -395,7 +425,7 @@ fn what_cannot_be_tuned_is_only_shown() {
     bench.kernel.0.borrow_mut().unknown_layout = true;
     bench.deadzone(20);
     let snapshot = bench.run(40);
-    assert_eq!(device(&snapshot), OWN);
+    assert_eq!(device(&snapshot), own(&bench));
     assert!(offers(&snapshot, "rumble") && offers(&snapshot, "names"));
     for feature in [
         "tuning",
@@ -435,7 +465,7 @@ fn a_new_controller_waits_for_udev() {
     bench.kernel.0.borrow_mut().denied = true;
     let snapshot = bench.run(6);
     assert_eq!(snapshot.controllers[0].state, ControllerState::Connected);
-    assert!(device(&snapshot) == OWN && !offers(&snapshot, "tuning"));
+    assert!(device(&snapshot) == own(&bench) && !offers(&snapshot, "tuning"));
     bench.kernel.0.borrow_mut().denied = false;
     bench.deadzone(20);
     assert_eq!(device(&bench.run(40)), COPY);

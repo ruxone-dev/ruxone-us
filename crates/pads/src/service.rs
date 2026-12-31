@@ -51,16 +51,22 @@ impl<K: Kernel> Service<K> {
         let kernel = &self.kernel;
         self.pads.retain_mut(|shown| {
             let there = found.iter().any(|g| g.input == shown.pad.gamepad.input);
-            if !there {
-                shown.pad.leave(kernel);
+            if there || shown.pad.returns(now) {
+                return true;
             }
-            there
+            shown.pad.leave(kernel, now);
+            false
         });
         let known = self.pads.len();
         for gamepad in found {
             let mut pads = self.pads.iter_mut();
             if let Some(known) = pads.find(|s| s.pad.gamepad.input == gamepad.input) {
-                known.pad.seen(kernel, gamepad.nodes);
+                known.pad.seen(gamepad.nodes);
+                continue;
+            }
+            let mut pads = self.pads.iter_mut();
+            if let Some(known) = pads.find(|s| s.pad.is_back(&gamepad, now)) {
+                known.pad.back(gamepad, now);
                 continue;
             }
             self.next += 1;

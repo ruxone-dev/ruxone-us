@@ -64,6 +64,19 @@ fn serial(text: &str) -> Option<Vec<u8>> {
 }
 
 impl Gamepad {
+    /// Whether `other` is the same controller, still on the same cable.
+    pub fn same_controller(&self, other: &Self) -> bool {
+        let of = |pad: &Self| {
+            (
+                pad.interface.clone(),
+                pad.vendor,
+                pad.product,
+                pad.serial.clone(),
+            )
+        };
+        of(self) == of(other)
+    }
+
     pub fn has_serial(&self) -> bool {
         self.serial.is_some()
     }

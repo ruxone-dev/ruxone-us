@@ -12,7 +12,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use ruxone_controller::{Gamepad as Layout, Profile, RawSticks};
-use ruxone_sysfs::{announce, entries};
+use ruxone_sysfs::{announce, entries, write_once_ours};
 use ruxone_uinput::{Mirror, Source};
 
 use crate::find::{Gamepad, gamepads};
@@ -20,6 +20,7 @@ use crate::find::{Gamepad, gamepads};
 /// The service's runtime directory; the udev rule names it too.
 const MARKERS: &str = "/run/ruxone-pads";
 const PREFIX: &str = "hide-";
+const ENODEV: i32 = 19;
 
 /// What the driver's device can do.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -57,14 +58,14 @@ pub trait Kernel {
     /// Whether copies can be made.
     fn can_copy(&self) -> bool;
     fn open(&self, pad: &Gamepad) -> io::Result<Box<dyn Own>>;
-    /// Ask for its nodes to be for this service alone. That takes a moment.
+    /// Have its driver make it anew, with nodes for this service alone. It
+    /// then comes back as another input device.
     fn hide(&self, pad: &Gamepad) -> io::Result<()>;
-    /// The same for nodes that came after that.
-    fn hide_later(&self, nodes: &[PathBuf]);
     /// Whether all of them are.
     fn hidden(&self, pad: &Gamepad) -> io::Result<bool>;
-    /// Make them public again; nothing for a controller that left.
-    fn show(&self, pad: &Gamepad);
+    /// The same with public nodes; whether it comes back as another input
+    /// device. Not if the controller left.
+    fn show(&self, pad: &Gamepad) -> bool;
     /// Whether udev hid it, or will, for a controller that was in this port
     /// before.
     fn left_hidden(&self, pad: &Gamepad) -> bool;
@@ -168,14 +169,7 @@ impl Kernel for Linux {
 
     fn hide(&self, pad: &Gamepad) -> io::Result<()> {
         fs::write(marker(&pad.interface), "")?;
-        // A game that already has the driver's gamepad drops it, and may not
-        // open the hidden one.
-        announce(&pad.nodes, &["remove", "add"]);
-        Ok(())
-    }
-
-    fn hide_later(&self, nodes: &[PathBuf]) {
-        announce(nodes, &["remove", "add"]);
+        reconnect(&self.sys, &pad.interface)
     }
 
     fn hidden(&self, pad: &Gamepad) -> io::Result<bool> {
@@ -188,13 +182,13 @@ impl Kernel for Linux {
         Ok(true)
     }
 
-    fn show(&self, pad: &Gamepad) {
+    fn show(&self, pad: &Gamepad) -> bool {
         match fs::remove_file(marker(&pad.interface)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => {
                 eprintln!("cannot show a gamepad again: {e}");
+                false
             }
-            _ if pad.input.exists() => announce(&pad.nodes, &["add"]),
-            _ => {}
+            _ => bring_back(&self.sys, &pad.interface),
         }
     }
 
@@ -219,23 +213,57 @@ impl Kernel for Linux {
     }
 }
 
-/// Make every hidden gamepad public again; also run after the service ended,
-/// however it ended.
+/// Have the kernel set up the controller again, as if its cable had been
+/// pulled for a moment; the controller stays on. Its old nodes are gone for
+/// every program, also for one that has them open. Permissions cannot do that,
+/// and announcing the nodes as removed only reaches those who listen to udev:
+/// Steam and other programs that watch /dev/input went on with the old one.
+fn reconnect(sys: &Path, interface: &str) -> io::Result<()> {
+    let device = interface.split(':').next().unwrap_or(interface);
+    let file = sys
+        .join("bus/usb/devices")
+        .join(device)
+        .join("bConfigurationValue");
+    let now = fs::read_to_string(&file)?;
+    // Empty after a try that failed half way.
+    let value = Some(now.trim()).filter(|v| !v.is_empty()).unwrap_or("1");
+    write_once_ours(&file, value)
+}
+
+/// Public nodes for the controller at `interface`, which has no marker any
+/// more; whether they are new ones.
+fn bring_back(sys: &Path, interface: &str) -> bool {
+    match reconnect(sys, interface) {
+        Ok(()) => true,
+        // It left, or leaves just now.
+        Err(e) if e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(ENODEV) => false,
+        Err(e) => {
+            eprintln!("cannot reconnect a controller, so a game may need a restart: {e}");
+            for pad in gamepads(sys) {
+                if pad.interface == interface {
+                    announce(&pad.nodes, &["add"]);
+                }
+            }
+            false
+        }
+    }
+}
+
+/// After the service ended, however it ended: make every hidden gamepad public.
+/// The mark tells `72-ruxone-pads.rules` not to start the service for them; it
+/// goes with the runtime directory, once udev is through (the unit waits).
+pub fn end(sys: &Path) -> io::Result<()> {
+    fs::write(Path::new(MARKERS).join("ending"), "")?;
+    reveal(sys)
+}
+
+/// Make every hidden gamepad public again.
 pub fn reveal(sys: &Path) -> io::Result<()> {
-    let mut hidden = Vec::new();
     for file in entries(Path::new(MARKERS)) {
         let name = file.file_name().and_then(|n| n.to_str());
         if let Some(interface) = name.and_then(|n| n.strip_prefix(PREFIX)) {
             fs::remove_file(&file)?;
-            hidden.push(interface.to_owned());
-        }
-    }
-    if hidden.is_empty() {
-        return Ok(());
-    }
-    for pad in gamepads(sys) {
-        if hidden.contains(&pad.interface) {
-            announce(&pad.nodes, &["add"]);
+            bring_back(sys, interface);
         }
     }
     Ok(())

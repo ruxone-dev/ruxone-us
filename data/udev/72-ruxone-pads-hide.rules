@@ -12,5 +12,11 @@ ACTION!="remove", SUBSYSTEM=="input", KERNEL=="js*", ENV{ID_INPUT_JOYSTICK}=="1"
 
 ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*|js*", ENV{ID_INPUT_JOYSTICK}=="1", SUBSYSTEMS=="usb", DRIVERS=="xpad", TEST=="/run/ruxone-pads/hide-%b", OWNER:="ruxone-us", MODE:="0600", TAG-="uaccess"
 
-# The service announces these nodes again when it hides and shows them.
+# To hide and show a gamepad, the service has the kernel set up its USB device
+# again: only then does a program that has the old node open let go of it. This
+# is the file for that, of the USB device four levels above the node (DEVICE/
+# INTERFACE/input/inputN/eventN), given to the service.
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_JOYSTICK}=="1", SUBSYSTEMS=="usb", DRIVERS=="xpad", RUN+="/usr/bin/chown ruxone-us /sys%p/../../../../bConfigurationValue"
+
+# If that fails, the service announces the nodes again.
 ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*|js*", ENV{ID_INPUT_JOYSTICK}=="1", SUBSYSTEMS=="usb", DRIVERS=="xpad", RUN+="/usr/bin/chown ruxone-us /sys%p/uevent"
