@@ -59,8 +59,9 @@ pub struct Pad {
     unneeded: Option<Instant>,
     /// No copy before this time.
     not_before: Option<Instant>,
-    /// Copies that did not work.
+    /// Copies that did not work, since the last one that did for a while.
     failures: u32,
+    copied: Instant,
     /// What was last logged.
     failure: String,
     /// The driver's own device, while somebody watches its sticks or a test
@@ -86,6 +87,7 @@ impl Pad {
             unneeded: None,
             not_before: None,
             failures: 0,
+            copied: now,
             failure: String::new(),
             own: None,
             rumbles_until: None,
@@ -200,7 +202,12 @@ impl Pad {
                 }
                 self.own = None;
                 self.rumbles_until = None;
-                if let Err(e) = kernel.hide(&self.gamepad) {
+                let asked = Instant::now();
+                let result = kernel.hide(&self.gamepad);
+                // It can take seconds, and those that wait for it to come back
+                // count from here.
+                let now = now + asked.elapsed();
+                if let Err(e) = result {
                     self.give_up(kernel, now, &e);
                     return true;
                 }
@@ -225,6 +232,7 @@ impl Pad {
                 match copy {
                     Ok(copy) => {
                         copy.apply(self.profile);
+                        self.copied = now;
                         self.stage = Stage::Copied(copy);
                         self.own = None;
                         self.rumbles_until = None;
@@ -263,6 +271,9 @@ impl Pad {
             }
             Stage::Copied(_) if self.wanted => {
                 self.unneeded = None;
+                if now.duration_since(self.copied) >= RETRY {
+                    self.failures = 0;
+                }
                 false
             }
             Stage::Copied(_) => {
@@ -281,7 +292,9 @@ impl Pad {
         self.unneeded = None;
         self.own = None;
         self.rumbles_until = None;
-        self.away = kernel.show(&self.gamepad).then_some(now);
+        let asked = Instant::now();
+        let comes_back = kernel.show(&self.gamepad);
+        self.away = comes_back.then(|| now + asked.elapsed());
     }
 
     fn give_up(&mut self, kernel: &dyn Kernel, now: Instant, error: &io::Error) {
