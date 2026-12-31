@@ -326,6 +326,10 @@ fi
 %{_userunitdir}/pipewire.service.wants/ruxone-us-audio.service
 %{_udevrulesdir}/72-ruxone-us.rules
 %{_sysusersdir}/ruxone-us.conf
+%if 0%{?suse_version}
+# No package in the build owns this folder there, and openSUSE checks that.
+%dir %{_modulesloaddir}
+%endif
 %{_modulesloaddir}/ruxone-us.conf
 %{_datadir}/dbus-1/system.d/org.ruxone.Manager1.conf
 %{_datadir}/polkit-1/actions/org.ruxone.policy
