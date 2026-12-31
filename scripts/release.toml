@@ -6,7 +6,7 @@ tested = "docs/compatibility.md"
 # The downloads of the Package workflow that become files of the GitHub
 # release. Leave one out here to stop publishing it. Its
 # job must still pass, unless its line in package.yml goes, too.
-publish = ["sources", "arch", "arch-ruxoned", "fedora-45", "opensuse-tumbleweed", "debian-testing", "ubuntu-26.04"]
+publish = ["sources", "build-service", "arch", "arch-ruxoned", "fedora-45", "opensuse-tumbleweed", "debian-testing", "ubuntu-26.04"]
 
 # Every place with the release version, as the first group of the pattern. A
 # new package recipe adds its line here. `count`: number of matches, default 1.

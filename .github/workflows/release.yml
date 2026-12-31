@@ -4,6 +4,7 @@ name: Release
 # the packages are built and tested, and only then the tag and the GitHub release are made. On
 # every other push only the first job runs. If a check or a build fails, nothing is
 # published: re-run it, or merge a fix, which tries again.
+# After the release the package registries fetch it.
 on:
   push:
     branches: [main]
@@ -85,3 +86,29 @@ jobs:
           # Uploads to a draft first; the tag appears when everything is there.
           gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" \
             --notes-file "$RUNNER_TEMP/in/notes/notes.md" "$RUNNER_TEMP"/out/*
+
+  # Only after the release: tell Fedora COPR and the openSUSE Build Service to
+  # fetch it. Nothing is built here. If one fails, the release stays as it is:
+  # "Re-run failed jobs" repeats that one alone.
+  registries:
+    needs: [plan, publish]
+    name: ${{ matrix.registry }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        registry: [copr, obs]
+    # Holds the secrets, for the branch main only.
+    environment: registries
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          REGISTRY: ${{ matrix.registry }}
+          PACKAGE: ${{ github.event.repository.name }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          COPR_WEBHOOK: ${{ matrix.registry == 'copr' && secrets.COPR_WEBHOOK || '' }}
+          OBS_TOKEN: ${{ matrix.registry == 'obs' && secrets.OBS_TOKEN || '' }}
+        run: scripts/registries.sh "$REGISTRY" "$PACKAGE" "$VERSION"
