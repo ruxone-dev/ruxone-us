@@ -92,6 +92,9 @@ pub const PREVIEW_MAX_SECONDS: u32 = 10;
 /// How long [`ControllerIface::identify`] blinks the Guide light: a few slow
 /// blinks, long enough to look from one controller to the next.
 const IDENTIFY: std::time::Duration = std::time::Duration::from_secs(3);
+/// The trigger rumble that says that the profile was changed.
+const NEXT_PROFILE_LEVEL: u8 = 40;
+const NEXT_PROFILE_MS: u32 = 150;
 /// Slow blink, as bright as it gets: a kept light may be off or dim.
 const IDENTIFY_LIGHT: GuideLight = GuideLight {
     mode: ruxone_protocol::LED_BLINK_SLOW,
@@ -316,6 +319,8 @@ struct Shared {
     authorization: Authorization,
     /// Stores settings, which can wait for a file or another service.
     worker: Worker,
+    /// Tells the bus thread what the worker changed by itself.
+    updates: Sender<Update>,
 }
 
 type SharedRef = Arc<Mutex<Shared>>;
@@ -1071,7 +1076,8 @@ impl ControllerIface {
         self.tuning_changed(emitter).await?;
         self.button_map_changed(emitter).await?;
         self.profiles_changed(emitter).await?;
-        self.active_profile_changed(emitter).await
+        self.active_profile_changed(emitter).await?;
+        self.profile_button_changed(emitter).await
     }
 
     /// Signal every property that is kept per stable ID.
@@ -1389,6 +1395,20 @@ impl ControllerIface {
     ) -> Result<(), MethodError> {
         self.change_settings(&header, connection, &emitter, move |s| s.select(&name))
             .await
+    }
+
+    // While Guide is held, `button` selects the next profile; `off`: none.
+    async fn set_profile_button(
+        &self,
+        button: String,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> Result<(), MethodError> {
+        self.change_settings(&header, connection, &emitter, move |s| {
+            s.set_profile_button(&button)
+        })
+        .await
     }
 
     // Send `InputPreview` to the caller for `seconds` (at most 10; 0
@@ -1729,6 +1749,13 @@ impl ControllerIface {
     }
 
     #[zbus(property)]
+    fn profile_button(&self) -> String {
+        self.kept()
+            .map(|s| s.profile_button_name().to_owned())
+            .unwrap_or_default()
+    }
+
+    #[zbus(property)]
     fn connected_since(&self) -> u64 {
         self.field(|c| c.connected_since)
     }
@@ -1911,6 +1938,8 @@ enum Update {
     Snapshot(u32, Box<Snapshot>),
     /// Untuned input of controller `key`, for its watchers.
     Preview(u64, RawSticks),
+    /// Controller `key` on receiver `index` asked for its next profile.
+    NextProfile(u32, u64),
     /// The driver uses another idle time than `IdlePowerOff` said.
     IdlePowerOff,
     /// The settings files had other settings for these controller IDs.
@@ -1928,7 +1957,11 @@ impl Update {
             Self::Add { index, .. } | Self::Snapshot(index, _) | Self::Remove(index) => {
                 Some(*index)
             }
-            Self::Stop | Self::Preview(..) | Self::IdlePowerOff | Self::ReadAgain(_) => None,
+            Self::Stop
+            | Self::Preview(..)
+            | Self::NextProfile(..)
+            | Self::IdlePowerOff
+            | Self::ReadAgain(_) => None,
         }
     }
 }
@@ -1973,6 +2006,12 @@ impl Handle {
     /// Untuned input of controller `key` for its watchers; never blocks.
     pub fn preview(&self, key: u64, raw: RawSticks) {
         let _ = self.updates.send(Update::Preview(key, raw));
+    }
+
+    /// Controller `key` asked for its next profile with its own buttons;
+    /// never blocks.
+    pub fn next_profile(&self, key: u64) {
+        let _ = self.updates.send(Update::NextProfile(self.index, key));
     }
 
     /// The oldest queued request, if any; never blocks.
@@ -2114,6 +2153,7 @@ impl Server {
             identifying: HashMap::new(),
             identify_calls: 0,
             authorization,
+            updates: update_tx.clone(),
             worker: Worker::start("ruxone-settings")
                 .map_err(|e| StartError::Bus(zbus::Error::Failure(e.to_string())))?,
         }));
@@ -2329,6 +2369,10 @@ fn handle_update(
             result.and(removed)
         }
         Update::Preview(key, raw) => preview(connection, shared, key, raw),
+        Update::NextProfile(index, key) => {
+            next_profile(shared, index, key);
+            Ok(())
+        }
         Update::IdlePowerOff => {
             let manager = connection
                 .object_server()
@@ -2369,6 +2413,42 @@ fn kept_changed(
     }
     unsent.clear();
     Ok(())
+}
+
+/// Select the next profile of controller `key`, which asked for it itself. The
+/// worker does it: the file can take a while, and changes stay in order.
+fn next_profile(shared: &SharedRef, index: u32, key: u64) {
+    let (worker, store, id) = {
+        let shared = lock(shared);
+        let (Some(store), Ok(id)) = (shared.tuning.clone(), stable_id(&shared, index, key)) else {
+            return;
+        };
+        (shared.worker.clone(), store, id)
+    };
+    let shared = Arc::downgrade(shared);
+    worker.send(move || {
+        if let Err(e) = store.update_settings(&id, Settings::select_next) {
+            let _ = writeln!(std::io::stderr(), "profile not changed: {e}");
+            return;
+        }
+        let Some(shared) = shared.upgrade() else {
+            return;
+        };
+        let shared = lock(&shared);
+        // Felt on the triggers, as the person may see no app. A driver that
+        // cannot do it leaves it out.
+        let _ = queue(
+            &shared,
+            index,
+            Command::RumbleTriggers {
+                controller: key,
+                left: NEXT_PROFILE_LEVEL,
+                right: NEXT_PROFILE_LEVEL,
+                milliseconds: NEXT_PROFILE_MS,
+            },
+        );
+        let _ = shared.updates.send(Update::ReadAgain(vec![id]));
+    });
 }
 
 /// Send `InputPreview` of controller `key` to each of its watchers.

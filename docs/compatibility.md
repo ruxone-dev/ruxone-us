@@ -132,7 +132,9 @@ The experimental service for the kernel modules ruxone and ruxone-c. The runs we
 - Tuning when `/dev/uinput` appears after the start, and a receiver whose settings stay closed to the service.
 - SELinux enforcing, with `ruxone_c` and a simulated receiver, see [packaging](../packaging/README.md#ruxoned).
 
-**Hardware-unverified through the service:** pairing a new controller, headsets, charging, a curve strength other than 100 %. Steam was tried with [ruxone-us](hardware-results.md#session-of-2026-12-28-on-a-pc-with-steam) only.
+**Hardware-unverified through the service:** pairing a new controller, headsets, charging, a curve strength other than 100 %, swapped sticks. Steam was tried with [ruxone-us](hardware-results.md#session-of-2026-12-28-on-a-pc-with-steam), and with `ruxone` for the profile button below.
+
+**Swapped sticks and the profile button, 2026-12-31,** one Series S on a PC with Arch Linux and Steam, development versions from before the release: swapped sticks with `ruxone-us`, with a deadzone and after switching the controller off and on. Changing the profile with Guide and View, with `ruxone-us` and with `ruxone`, also in a game with Steam. Pressed at the same moment, View can come first, and then Steam opened its keyboard; with the correction, tried with `ruxone` only, the profile changed at 18 of 18 presses and Steam opened nothing. Guide alone still opened Steam's overlay, and with `ruxone-us` it woke the PC.
 
 ## One driver at a time
 

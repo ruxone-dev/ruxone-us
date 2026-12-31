@@ -18,6 +18,8 @@ use ruxone_protocol::{
     command as gip_command, extended, option as gip_option,
 };
 
+use ruxone_uinput::GuideTimer;
+
 use crate::identity::ControllerId;
 
 mod accessory;
@@ -133,6 +135,7 @@ pub struct GipClient {
     /// Settings kept for this controller, once the caller looked them up
     /// for its ID (defaults for an unstable ID); `None` before.
     profile: Option<Profile>,
+    guide: GuideTimer,
     /// Input of a gamepad is held until its settings are known, so the
     /// first event is already tuned; at most until then.
     input_hold_until: Option<Instant>,
@@ -336,6 +339,7 @@ impl GipClient {
             identity: None,
             profile: None,
             input_hold_until: None,
+            guide: GuideTimer::default(),
             input_held: 0,
             held_unsent: false,
             chunks: Box::new(
@@ -450,12 +454,28 @@ impl GipClient {
         self.pad.as_mut().map_or_else(Vec::new, |pad| {
             let mut changes = pad.set_tuning(profile.tuning).as_slice().to_vec();
             changes.extend_from_slice(pad.set_map(profile.map).as_slice());
+            changes.extend_from_slice(pad.set_profile_button(profile.profile_button).as_slice());
             if held {
                 pad.state().as_slice().to_vec()
             } else {
                 changes
             }
         })
+    }
+
+    /// The input that a Guide button held back for long enough changes. Call
+    /// it often.
+    pub(crate) fn expire_guide(&mut self, now: Instant) -> Vec<InputChange> {
+        let changes = self
+            .pad
+            .as_mut()
+            .and_then(|pad| self.guide.expire(pad, now));
+        changes.map_or_else(Vec::new, |c| c.as_slice().to_vec())
+    }
+
+    /// Whether the controller asked for its next profile since the last call.
+    pub(crate) fn take_profile_wanted(&mut self) -> bool {
+        self.pad.as_mut().is_some_and(Gamepad::take_profile_wanted)
     }
 
     /// The rumble strength setting applied to a game's `rumble`.
@@ -1238,7 +1258,12 @@ impl GipClient {
         };
         let mut pad = pad;
         match self.profile {
-            Some(profile) => pad = pad.with_tuning(profile.tuning).with_map(profile.map),
+            Some(profile) => {
+                pad = pad
+                    .with_tuning(profile.tuning)
+                    .with_map(profile.map)
+                    .with_profile_button(profile.profile_button);
+            }
             None if pad.tunable() => self.input_hold_until = Some(Instant::now() + INPUT_HOLD),
             None => {}
         }

@@ -110,6 +110,9 @@
     <method name="SelectProfile">
       <arg name="name" type="s" direction="in"/>
     </method>
+    <method name="SetProfileButton">
+      <arg name="button" type="s" direction="in"/>
+    </method>
     <method name="PreviewInput">
       <arg name="seconds" type="u" direction="in"/>
     </method>
@@ -160,6 +163,7 @@
     <property name="Model" type="s" access="read"/>
     <property name="Name" type="s" access="read"/>
     <property name="ProductId" type="q" access="read"/>
+    <property name="ProfileButton" type="s" access="read"/>
     <property name="Profiles" type="as" access="read"/>
     <property name="Receiver" type="o" access="read">
       <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
@@ -226,6 +230,9 @@
     <method name="SelectProfile">
       <arg name="name" type="s" direction="in"/>
     </method>
+    <method name="SetProfileButton">
+      <arg name="button" type="s" direction="in"/>
+    </method>
     <method name="PreviewInput">
       <arg name="seconds" type="u" direction="in"/>
     </method>
@@ -276,6 +283,7 @@
     <property name="Model" type="s" access="read"/>
     <property name="Name" type="s" access="read"/>
     <property name="ProductId" type="q" access="read"/>
+    <property name="ProfileButton" type="s" access="read"/>
     <property name="Profiles" type="as" access="read"/>
     <property name="Receiver" type="o" access="read">
       <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>

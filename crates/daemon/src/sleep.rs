@@ -636,6 +636,19 @@ mod tests {
         _bus: TestBus,
     }
 
+    /// Whether the inhibitor at the other end of `peer` was let go. Waits for
+    /// it: a test beside this one that starts a program holds a copy of every
+    /// file descriptor for a moment.
+    fn released(peer: &UnixStream) -> std::io::Result<bool> {
+        peer.set_nonblocking(false)?;
+        peer.set_read_timeout(Some(SETUP_TIMEOUT))?;
+        let mut peer = peer;
+        match peer.read(&mut [0]) {
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(false),
+            read => read.map(|n| n == 0),
+        }
+    }
+
     impl Fixture {
         /// `None` without `dbus-daemon` (unless RUXONE_REQUIRE_DBUS is set).
         fn start() -> Result<Option<Self>, Box<dyn std::error::Error>> {
@@ -747,7 +760,7 @@ mod tests {
         fixture.monitor.release();
         fixture.monitor.wait_for_completion(&discard(), &|| false);
         assert!(waiting.elapsed() < SETUP_TIMEOUT);
-        assert_eq!(fixture.peer.read(&mut [0])?, 0, "client released inhibitor");
+        assert!(released(&fixture.peer)?, "client released inhibitor");
         assert!(block_on(fixture.server.release_name(LOGIND))?);
         let lost = Instant::now();
         while fixture.monitor.poll(lost).is_ok() {
@@ -783,13 +796,13 @@ mod tests {
         };
         assert_eq!(polled, prepare);
         fixture.monitor.release();
-        assert_eq!(fixture.peer.read(&mut [0])?, 0, "first released");
+        assert!(released(&fixture.peer)?, "first released");
         assert!(matches!(
             other_peer.read(&mut [0]),
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock
         ));
         other.release();
-        assert_eq!(other_peer.read(&mut [0])?, 0, "second released");
+        assert!(released(&other_peer)?, "second released");
         Ok(())
     }
 
@@ -868,7 +881,7 @@ mod tests {
                 sleep(POLL);
             }
             assert!(watcher.retry_at.get() > start);
-            assert_eq!(peer.read(&mut [0])?, 0, "inhibitor released");
+            assert!(released(peer)?, "inhibitor released");
         }
         Ok(())
     }
