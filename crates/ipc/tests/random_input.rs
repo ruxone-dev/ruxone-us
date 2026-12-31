@@ -13,11 +13,12 @@ use ruxone_ipc::wake::WakeSetting;
 
 const ID: &str = "0123456789abcdef0123456789abcdef";
 /// The pieces settings files are made of.
-const PIECES: [&str; 31] = [
+const PIECES: [&str; 33] = [
     "active=1",
     "active=0",
     "active=99",
     "guide-mode=1",
+    "profile-button=view",
     "guide-brightness=20",
     "name=Default",
     "name=%41%",
@@ -30,6 +31,7 @@ const PIECES: [&str; 31] = [
     "left-curve=",
     "right-curve-strength=101",
     "left-invert-y=on",
+    "swap-sticks=on",
     "map-a=b",
     "map-a=off",
     "map-=",

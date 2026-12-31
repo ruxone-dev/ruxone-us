@@ -148,6 +148,13 @@ impl Input {
         self.mirror.as_ref()?.event_node()
     }
 
+    /// Whether the controller asked for its next profile since the last call.
+    pub fn take_profile_wanted(&self) -> bool {
+        self.mirror
+            .as_ref()
+            .is_some_and(Mirror::take_profile_wanted)
+    }
+
     pub fn raw_sticks(&self) -> Option<RawSticks> {
         self.mirror.as_ref()?.raw_sticks()
     }

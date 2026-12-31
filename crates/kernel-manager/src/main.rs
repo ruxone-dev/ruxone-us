@@ -514,6 +514,9 @@ impl Receiver {
             if pad.input.waiting() {
                 pad.input.update(&pad.node);
             }
+            if pad.input.take_profile_wanted() {
+                self.handle.next_profile(pad.key);
+            }
             pad.follow(module, settings, false);
             if pad.preview(&self.handle) {
                 wait = PREVIEW_GAP;

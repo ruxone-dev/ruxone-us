@@ -90,6 +90,14 @@ impl<K: Kernel> Service<K> {
         changed
     }
 
+    /// The controllers that asked for their next profile since the last call,
+    /// with the profile button.
+    pub fn next_profiles(&self) -> impl Iterator<Item = u64> {
+        let pads = self.pads.iter().map(|shown| &shown.pad);
+        pads.filter(|pad| pad.take_profile_wanted())
+            .map(|pad| pad.key)
+    }
+
     pub fn command(&mut self, command: Command, now: Instant) {
         // The server refuses all others.
         if let Command::TestRumble { controller } = command

@@ -73,7 +73,7 @@ Keep this checkout: building ruxone-apps needs it beside its own. [`ruxoned`](db
 
 ## ruxone-pads
 
-This service gives Xbox controllers on a USB cable names, tuning, profiles and button maps. The kernel's own driver `xpad` goes on running them, and a controller without settings stays as it is. It is experimental and hardware-unverified, and needs ruxone-apps newer than 0.2.0, or none. It can stand beside `ruxone-us` or `ruxoned`; those must not be older. To build it, get the [build tools](testing.md#build-tools), then:
+This service gives Xbox controllers on a USB cable names, tuning, profiles and button maps. The kernel's own driver `xpad` goes on running them, and a controller without settings stays as it is. It is experimental, was tried with one Series S only, and needs ruxone-apps newer than 0.2.0, or none. It can stand beside `ruxone-us` or `ruxoned`; those must not be older. To build it, get the [build tools](testing.md#build-tools), then:
 
 ```sh
 git clone https://github.com/ruxone-dev/ruxone-us

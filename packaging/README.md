@@ -16,7 +16,7 @@ Nothing is published until the maintainer merges a release pull request. The cha
 
 1. On GitHub, run **Actions > Prepare release > Run workflow**. An empty version takes the next one: a `feat` or a breaking change raises the second number, everything else the third. From 1.0, a breaking change raises the first. The first release takes the version in the files.
 2. It opens the pull request `chore: release VERSION` with the version in every file that has it and the new section of `CHANGELOG.md`. Press **Approve workflows to run**, so that its checks start, and read the text. Run the workflow again to take in later commits. That overwrites the branch, so correct a wording there last, just before you merge.
-3. Merge it. `Release` builds and tests all packages again from the merged commit. The checks run again, too. Only when all are built does it ask for your approval: open the run and press **Review deployments** within 3 days, before the built packages are deleted. Then it makes the tag and the GitHub release with the packages, both source archives and `SHA256SUMS`. A change that was merged after the last run of **Prepare release** is in the release and stands in its notes under "Also in this release", but not in `CHANGELOG.md`. Its number does not change any more, so after a new feature run **Prepare release** again first.
+3. Merge it. `Release` builds and tests all packages again from the merged commit. The checks run again, too. Only when all are built does it ask for your approval: open the run and press **Review deployments** within 3 days, before the built packages are deleted. Then it makes the tag and the GitHub release with the packages, both source archives and `SHA256SUMS`, and the [package registries](#package-registries) fetch it. A change that was merged after the last run of **Prepare release** is in the release and stands in its notes under "Also in this release", but not in `CHANGELOG.md`. Its number does not change any more, so after a new feature run **Prepare release** again first.
 
 If a build fails, nothing is published. Re-run the failed jobs (after 3 days all jobs, as the packages are deleted then), or merge a fix: each push to `main` tries again until the version has its tag. If GitHub refuses to make the release because a workflow changed, a new push to `main` helps, a re-run does not.
 
@@ -30,9 +30,27 @@ If a build fails, nothing is published. Re-run the failed jobs (after 3 days all
 | Files with the version, for a new recipe | `[[version]]` in `scripts/release.toml`; `scripts/release.py check` fails when they differ |
 | What the changelog shows, and how | `cliff.toml`, the same in all four repositories |
 
-**Set up once:** repository Settings > Actions > General > Workflow permissions: turn on **Allow GitHub Actions to create and approve pull requests**. Under Settings > Environments, make `release` with yourself as required reviewer and only the branch `main`. Without it GitHub makes an environment that asks nobody. No access token or secret is needed.
+**Set up once:** repository Settings > Actions > General > Workflow permissions: turn on **Allow GitHub Actions to create and approve pull requests**. Under Settings > Environments, make `release` with yourself as required reviewer and only the branch `main`. Without it GitHub makes an environment that asks nobody. No access token or secret is needed for the release itself; the [package registries](#package-registries) have their own.
 
 Before the first release, also turn on Settings > General > Releases > **Enable release immutability**. GitHub then locks the tag and the files of each release and signs a record of them, which `gh release verify vVERSION` checks. Nothing can be added to such a release later. The packages themselves are not signed.
+
+### Package registries
+
+After the release, the job `registries` of `Release` tells two services that it is out. They fetch its files from GitHub themselves, so nothing is uploaded, and the job builds nothing. The same goes for ruxone, ruxone-c and ruxone-apps.
+
+|  | Fedora COPR | openSUSE Build Service |
+| --- | --- | --- |
+| Packages for | Fedora | Debian, Ubuntu and openSUSE (ruxone: Ubuntu only, as Debian cannot build it; ruxone-c: Debian and Ubuntu) |
+| Project | [`vectorwpl/ruxone`](https://copr.fedorainfracloud.org/coprs/vectorwpl/ruxone/) | [`home:vectorwpl:ruxone`](https://build.opensuse.org/project/show/home:vectorwpl:ruxone) |
+| What it fetches | the source package (`.src.rpm`) of that version, checked with `SHA256SUMS` | `ruxone-us-build-service.tar` of the newest release, made by `packaging/build-service.sh` |
+| How | a script that is stored in the COPR project (source method "Custom") | the services `download_url` and `extract_file` in the package's file `_service` |
+| Secret on GitHub | `COPR_WEBHOOK`, an address that can only start builds in this project | `OBS_TOKEN`, which can only make it fetch this one package again |
+
+Neither secret expires. They are in the environment `registries` of each repository, which only the branch `main` can use. While they are missing, the job says so and does nothing.
+
+- **If the job fails,** the release is not affected. The message on the page of the run says what to do; then "Re-run failed jobs" repeats only the one that failed.
+- **The job does not wait for the builds,** which can take hours in the queue. Look at the two project pages after a release. A failed build leaves the packages of the last version in place.
+- **Setting it up,** or making new secrets, is one script that the maintainer runs. It is not public, as it belongs to these two accounts.
 
 The libraries in `crates/` keep version 0.1.0, because ruxone-apps and ruxone-tools lock it. Only the programs have the release version.
 
@@ -55,7 +73,7 @@ Before AUR submission, point the source of the release recipes at the release on
 
 ## Fedora COPR and openSUSE OBS
 
-Use the shared `rpm/ruxone-us.spec`, which builds `ruxone-us`, `ruxoned` and `ruxone-firmware`. Place both release archives in the RPM source directory, then run `rpmbuild -ba ruxone-us.spec` in the matching distribution build environment. For OBS, upload the spec and archives as package sources and select the tested openSUSE target repository. Use an offline build and preserve the source hashes. The spec selects the distribution's systemd scriptlets.
+Use the shared `rpm/ruxone-us.spec`, which builds `ruxone-us`, `ruxoned` and `ruxone-firmware`. Place both release archives in the RPM source directory, then run `rpmbuild -ba ruxone-us.spec` in the matching distribution build environment. The openSUSE Build Service gets them [from the release](#package-registries). Use an offline build and preserve the source hashes. The spec selects the distribution's systemd scriptlets.
 
 openSUSE sets no `dist` as Fedora does (`.fc45`), so the spec sets it to `.opensuse`. Otherwise nothing in the name of a downloaded file would say what it is for: `ruxone-us-0.2.0-1.opensuse.x86_64.rpm`. A build service that sets its own keeps it.
 
@@ -65,16 +83,7 @@ openSUSE sets no `dist` as Fedora does (`.fc45`), so the spec sets it to `.opens
 copr-cli create --chroot fedora-44-x86_64 --chroot fedora-45-x86_64 --enable-net off ruxone
 ```
 
-For each release, upload the source packages of that release:
-
-```sh
-copr-cli build ruxone ruxone-us-VERSION-1.fc45.src.rpm
-copr-cli build ruxone ruxone-apps-VERSION-1.fc45.src.rpm
-copr-cli build ruxone ruxone-dkms-VERSION-1.fc45.src.rpm
-copr-cli build ruxone ruxone-c-dkms-VERSION-1.fc45.src.rpm
-```
-
-The website can do it, too: **New Build** takes the addresses of the files on the release pages.
+Each release arrives there [by itself](#package-registries). By hand it is `copr-cli build ruxone` with the address of the `.src.rpm` file on the release page, or **New Build** on the website.
 
 There the recipe leaves `ruxone-firmware` out, because COPR sets the macro `copr_username`; `--without firmware` does the same elsewhere. COPR does not allow packages that download proprietary files while they are built, and Fedora has not been asked about one that does so when it is installed. `ruxone-us` and `ruxoned` from COPR print the command that downloads the firmware after you accepted Microsoft's terms (`sudo ruxone-us-fetch-firmware --accept-terms`), and the desktop app can do it, too. The kernel modules ruxone and ruxone-c have recipes of their own in their repositories.
 

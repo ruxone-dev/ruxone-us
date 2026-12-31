@@ -30,7 +30,9 @@ use ruxone_controller::{
 };
 
 mod mirror;
+pub use guide::GuideTimer;
 pub use mirror::{Mirror, Source};
+mod guide;
 mod layout;
 pub use layout::{LAYOUT_FIXTURE, Registration, layout_fixture};
 use ruxone_protocol::Rumble;

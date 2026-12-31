@@ -51,7 +51,7 @@ It is tested with two receiver models and three controllers, one of each by a te
 | Headset on the controller's 3.5 mm jack | Tested |
 | Other headsets, Rock Band 4 guitars and drums | Hardware-unverified |
 | Chatpad | Hardware-unverified, [off by default](docs/usage.md#chatpad) because somebody nearby could imitate one and type; switched on for one controller at a time |
-| Xbox One and Series X\|S controllers on a cable | With the kernel's own driver. The experimental service [`ruxone-pads`](docs/install.md#ruxone-pads) adds names, tuning and profiles; hardware-unverified |
+| Xbox One and Series X\|S controllers on a cable | With the kernel's own driver. The experimental service [`ruxone-pads`](docs/install.md#ruxone-pads) adds names, tuning and profiles; tried with one Series S |
 | Arcade sticks and wheels that pair with the receiver (none is known) | Hardware-unverified |
 
 Not every function was tried on the tested hardware. [Compatibility](docs/compatibility.md) has each result.

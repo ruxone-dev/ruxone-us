@@ -88,6 +88,9 @@ fn serve(sys: &Path, state: &Path) -> Result<(), Box<dyn std::error::Error>> {
                 };
                 service.command(command, now);
             }
+            for controller in service.next_profiles() {
+                handle.next_profile(controller);
+            }
             if service.step(now) {
                 handle.publish(service.snapshot());
             }

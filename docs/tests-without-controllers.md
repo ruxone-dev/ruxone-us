@@ -27,7 +27,7 @@ Tests of ruxone-us with recorded data, simulated controllers or a simulated rece
 
 - **Without settings,** also with a name, games see the driver's own gamepad, and input arrives as it was sent. A second controller stays like that while the first one has settings.
 - **With a deadzone, a button map and half the rumble strength** games see one gamepad, the copy, with all three. The driver's `event` and `js` nodes are closed. The same after five replugs and after a restart of the computer. A gamepad that another program held for itself was left alone, and taken once it was free.
-- **A program that has the gamepad open** and watches only `/dev/input`, as Steam seems to, has one gamepad after every step of this list, and at no time two. SDL 3.4.22 was tried both ways, with udev and without (`SDL_JOYSTICK_DISABLE_UDEV=1`). Before 2026-12-31 the second way ended with two gamepads, which is what Steam showed on a real PC. Not tried with Steam since.
+- **A program that has the gamepad open** and watches only `/dev/input`, as Steam seems to, has one gamepad after every step of this list, and at no time two. SDL 3.4.22 was tried both ways, with udev and without (`SDL_JOYSTICK_DISABLE_UDEV=1`). Before 2026-12-31 the second way ended with two gamepads, which is what Steam showed on a real PC; it showed one after the change.
 - **After a stop, a kill without a restart and a failed start** the driver's own gamepad was there. After the kill with a restart by systemd the copy came back.
 - **After the settings were reset** the driver's own gamepad came back.
 - **Another controller in the port of a tuned one,** put there while the service was halted, was public and had none of its settings.

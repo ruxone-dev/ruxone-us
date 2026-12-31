@@ -50,6 +50,8 @@ pub trait Tuned {
     fn event_node(&self) -> Option<PathBuf>;
     fn raw_sticks(&self) -> Option<RawSticks>;
     fn rumble(&self, strong: u16, weak: u16, milliseconds: u16);
+    /// Whether the controller asked for its next profile since the last call.
+    fn take_profile_wanted(&self) -> bool;
     /// It ended by itself: the controller left, or an error came.
     fn finished(&self) -> bool;
     /// Why it ended by itself, if that was an error.
@@ -137,6 +139,10 @@ impl Tuned for Mirror {
 
     fn rumble(&self, strong: u16, weak: u16, milliseconds: u16) {
         Self::rumble(self, strong, weak, milliseconds);
+    }
+
+    fn take_profile_wanted(&self) -> bool {
+        Self::take_profile_wanted(self)
     }
 
     fn finished(&self) -> bool {

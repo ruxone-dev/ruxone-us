@@ -159,6 +159,10 @@ impl Pad {
         changed | self.follow(kernel, now)
     }
 
+    pub fn take_profile_wanted(&self) -> bool {
+        matches!(&self.stage, Stage::Copied(copy) if copy.take_profile_wanted())
+    }
+
     fn look(&mut self, kernel: &dyn Kernel, now: Instant) -> Option<Abilities> {
         match kernel.open(&self.gamepad) {
             Ok(own) => {

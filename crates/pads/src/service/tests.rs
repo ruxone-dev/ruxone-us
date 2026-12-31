@@ -34,6 +34,8 @@ struct State {
     closed: Vec<PathBuf>,
     copies: usize,
     applied: Vec<u8>,
+    /// Guide and the profile button were pressed on the copy.
+    profile_wanted: bool,
     /// What happened, in order.
     log: Vec<&'static str>,
 }
@@ -98,6 +100,9 @@ impl Tuned for Device {
     fn rumble(&self, _: u16, _: u16, _: u16) {
         self.0.0.borrow_mut().log.push("copy rumble");
     }
+    fn take_profile_wanted(&self) -> bool {
+        std::mem::take(&mut self.0.0.borrow_mut().profile_wanted)
+    }
     fn finished(&self) -> bool {
         self.0.0.borrow().copy_ended
     }
@@ -129,6 +134,9 @@ impl Tuned for Copy {
     }
     fn rumble(&self, a: u16, b: u16, c: u16) {
         Tuned::rumble(&self.0, a, b, c);
+    }
+    fn take_profile_wanted(&self) -> bool {
+        self.0.take_profile_wanted()
     }
     fn finished(&self) -> bool {
         self.0.finished()
@@ -338,6 +346,30 @@ fn untouched_until_a_setting_and_given_back_after_it() {
     // The copy goes before the driver's gamepad comes back.
     assert_eq!(bench.log(), ["copy gone", "show"]);
     assert!(bench.kernel.0.borrow().marked.is_empty());
+}
+
+#[test]
+fn the_profile_button_needs_a_copy_and_asks_for_the_next_profile() {
+    let mut bench = Bench::new("profile-button");
+    let key = bench.run(60).controllers[0].key;
+    let id = bench.id();
+    let store = bench.store.clone();
+    // With one profile there is nothing to change to.
+    store
+        .update_settings(&id, |s| s.set_profile_button("view"))
+        .unwrap();
+    assert_eq!(device(&bench.run(1)), own(&bench));
+    store.update_settings(&id, |s| s.add("Race")).unwrap();
+    assert_eq!(device(&bench.run(1)), COPY);
+    assert_eq!(bench.service.next_profiles().count(), 0);
+    bench.kernel.0.borrow_mut().profile_wanted = true;
+    assert_eq!(bench.service.next_profiles().collect::<Vec<_>>(), [key]);
+    assert_eq!(bench.service.next_profiles().count(), 0, "once");
+    store
+        .update_settings(&id, |s| s.set_profile_button("off"))
+        .unwrap();
+    bench.run(5);
+    assert_eq!(device(&bench.run(20)), own(&bench));
 }
 
 #[test]
