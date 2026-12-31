@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Actions of the service ruxone-pads, org.ruxone.Pads1 (ruxone-us
+     docs/dbus.md). Install to /usr/share/polkit-1/actions/. The same rules as
+     in org.ruxone.policy, in a file of its own, because the packages of both
+     services can be installed together. Each action names the service account as
+     its owner: polkit answers an unprivileged service about its callers only
+     for actions it owns. -->
+<policyconfig>
+  <vendor>ruxone</vendor>
+
+  <action id="org.ruxone.pads.rename">
+    <description>Rename an Xbox controller</description>
+    <message>Authentication is required to rename a controller</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ruxone-us</annotate>
+  </action>
+
+  <action id="org.ruxone.pads.test">
+    <description>Test an Xbox controller's rumble</description>
+    <message>Authentication is required to test a controller</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ruxone-us</annotate>
+  </action>
+
+  <action id="org.ruxone.pads.tune">
+    <description>Change the settings of an Xbox controller</description>
+    <message>Authentication is required to change controller settings</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:ruxone-us</annotate>
+  </action>
+</policyconfig>

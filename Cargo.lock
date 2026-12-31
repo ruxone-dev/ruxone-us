@@ -1002,6 +1002,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ruxone-pads"
+version = "0.3.0"
+dependencies = [
+ "ruxone-controller",
+ "ruxone-ipc",
+ "ruxone-session",
+ "ruxone-sysfs",
+ "ruxone-uinput",
+]
+
+[[package]]
 name = "ruxone-protocol"
 version = "0.1.0"
 
@@ -1028,6 +1039,13 @@ dependencies = [
  "ruxone-transport-usb",
  "ruxone-uinput",
  "sha2",
+]
+
+[[package]]
+name = "ruxone-sysfs"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -1078,11 +1096,11 @@ dependencies = [
 name = "ruxoned"
 version = "0.3.0"
 dependencies = [
- "libc",
  "ruxone-controller",
  "ruxone-ipc",
  "ruxone-protocol",
  "ruxone-session",
+ "ruxone-sysfs",
  "ruxone-uinput",
 ]
 

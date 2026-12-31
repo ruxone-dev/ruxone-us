@@ -21,6 +21,23 @@ Tests of ruxone-us with recorded data, simulated controllers or a simulated rece
 - **D-Bus publication recovery (automated test on a private peer connection, 2026-12-02):** Injected signal-send failures during controller addition, removal and property changes. A repeat publication restored the list, managed controller interfaces and property announcements, including after a second failed removal announcement.
 - **mt76:** cold/warm branch separation, transfer errors, timeouts, no repeated firmware start, MCU answer decoding, radio init and template byte layouts (golden tests against the Windows capture, with the address substituted).
 
+## Wired controllers
+
+`ruxone-pads` with a simulated Series S on a cable (USB/IP, `045e:0b12`) under the kernel's own `xpad`, in a virtual machine with Arch (Linux 7.3.8, systemd 262), 2026-12-30 and 31:
+
+- **Without settings,** also with a name, games see the driver's own gamepad, and input arrives as it was sent. A second controller stays like that while the first one has settings.
+- **With a deadzone, a button map and half the rumble strength** games see one gamepad, the copy, with all three. The driver's `event` and `js` nodes are closed. The same after five replugs and after a restart of the computer. A gamepad that another program held for itself was left alone, and taken once it was free.
+- **A program that has the gamepad open** and watches only `/dev/input`, as Steam seems to, has one gamepad after every step of this list, and at no time two. SDL 3.4.22 was tried both ways, with udev and without (`SDL_JOYSTICK_DISABLE_UDEV=1`). Before 2026-12-31 the second way ended with two gamepads, which is what Steam showed on a real PC; after the change it showed one (one replug [excepted](dbus.md#ruxone-pads), where the receiver kept the controller).
+- **Guide and View** as the profile button changed the profile, and games saw neither; with View first by 30 ms they saw View, but not Guide.
+- **After a stop, a kill without a restart and a failed start** the driver's own gamepad was there. After the kill with a restart by systemd the copy came back.
+- **After the settings were reset** the driver's own gamepad came back.
+- **Another controller in the port of a tuned one,** put there while the service was halted, was public and had none of its settings.
+- **After the package was removed** by hand with the controller plugged in, its gamepad was public, its nodes were root's again and the account's access to `/dev/uinput` was gone.
+
+The packages for Arch, Fedora 45 and Debian testing, in containers: `ruxone-pads` installs beside `ruxone-us` and beside `ruxoned` of the same version, and, on Arch and Debian, beside a stand-in with the name of xone's package. pacman, dnf and dpkg refuse it beside `ruxone-us` 0.2.2.
+
+Whether a player may open a node was read from its tag and mode, as nobody sits at that machine. Unit tests cover the same steps with a kernel that fails at each of them.
+
 ## When a message does not get through
 
 Unit tests with a fake receiver that refuses single commands, and simulated controllers: a power-off that fails once and one that always fails, a Guide light, a removal, the receiver's light, both ends of a pairing window, the motors of a controller that leaves, and an arcade stick that holds a button before its input device exists. **Hardware-unverified:** a real receiver was not seen refusing any of them.

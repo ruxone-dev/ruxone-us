@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/audio", "crates/auth", "crates/controller", "crates/daemon", "crates/firmware", "crates/fixtures", "crates/ipc", "crates/kernel-manager", "crates/mt76", "crates/protocol", "crates/radio", "crates/session", "crates/transport-usb", "crates/uinput"]
+members = ["crates/audio", "crates/auth", "crates/controller", "crates/daemon", "crates/firmware", "crates/fixtures", "crates/ipc", "crates/kernel-manager", "crates/mt76", "crates/pads", "crates/protocol", "crates/radio", "crates/session", "crates/sysfs", "crates/transport-usb", "crates/uinput"]
 resolver = "3"
 
 [workspace.package]

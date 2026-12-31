@@ -23,6 +23,9 @@ pub trait Manager {
     fn supported_products(&self) -> zbus::Result<Vec<u16>>;
     #[zbus(property)]
     fn receivers(&self) -> zbus::Result<Vec<OwnedObjectPath>>;
+    /// Minor version 19: controllers without a receiver.
+    #[zbus(property)]
+    fn controllers(&self) -> zbus::Result<Vec<OwnedObjectPath>>;
     /// Minor version 10; see [`crate::features`].
     #[zbus(property(emits_changed_signal = "const"))]
     fn features(&self) -> zbus::Result<Vec<String>>;

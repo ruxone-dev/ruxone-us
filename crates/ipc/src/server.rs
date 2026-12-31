@@ -39,10 +39,9 @@ use crate::tuning::{self as settings, Settings, TuningStore};
 use crate::wake::{SetError, WakeSetting};
 use crate::worker::Worker;
 use crate::{
-    BUS_NAME, Command, ControllerInfo, ControllerState, HeadsetInfo, MANAGER_PATH, ReceiverInfo,
-    ReceiverState, Snapshot, VERSION_MINOR, action, connection, controller_path, features,
-    firmware, firmware_text, headset_path, model_name, pairing_seconds, receiver_path,
-    validate_name, version_text,
+    BUS_NAME, Command, ControllerInfo, ControllerState, HeadsetInfo, ReceiverInfo, ReceiverState,
+    Role, Snapshot, VERSION_MINOR, action, connection, features, firmware, firmware_text,
+    model_name, pairing_seconds, validate_name, version_text,
 };
 use ruxone_controller::{ButtonMap, GuideLight, Profile, RawSticks, remap};
 
@@ -59,6 +58,8 @@ pub enum Bus {
 pub enum Authorization {
     /// polkit `CheckAuthorization` for the caller (root is always allowed).
     Polkit,
+    /// The same with the actions of the service `org.ruxone.Pads1`.
+    PadsPolkit,
     /// Everyone may call every method (session bus, tests).
     Open,
 }
@@ -295,6 +296,7 @@ struct SetLight {
 
 /// State the interface objects read, shared with the bus thread.
 struct Shared {
+    role: Role,
     /// `Controller.Driver`: ours have the name of the backend.
     driver: String,
     /// `Controller.Features`, the same for every controller of ours.
@@ -344,6 +346,33 @@ impl Shared {
         slot.snapshot.controllers.iter().find(|c| c.key == key)
     }
 
+    /// Whether receiver `index` stands for the controllers without one: it
+    /// has no object and is never listed.
+    fn stands_for_none(&self, index: u32) -> bool {
+        self.role == Role::Pads && index == 0
+    }
+
+    /// Whether controller `key` offers `feature`, as far as that differs
+    /// between the controllers of this service.
+    fn offers(&self, index: u32, key: u64, feature: &str) -> bool {
+        self.controller(index, key)
+            .and_then(|c| c.origin.as_ref())
+            .is_none_or(|origin| origin.features.contains(&feature))
+    }
+
+    /// The paths of the exported controllers on receiver `index`.
+    fn listed(&self, index: u32) -> Vec<OwnedObjectPath> {
+        self.receivers
+            .get(&index)
+            .map(|slot| {
+                slot.listed
+                    .iter()
+                    .map(|key| path(&self.role.controller_path(*key)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Where the Guide light of a controller with a stable ID is kept.
     fn light_store(&self) -> Option<TuningStore> {
         let kernel = self.kernel.as_ref().and_then(|k| k.lights.clone());
@@ -383,9 +412,11 @@ impl Shared {
     }
 
     fn ready(&self, index: u32) -> bool {
-        self.receivers
-            .get(&index)
-            .is_some_and(|slot| slot.snapshot.receiver.state == ReceiverState::Ready)
+        self.stands_for_none(index)
+            || self
+                .receivers
+                .get(&index)
+                .is_some_and(|slot| slot.snapshot.receiver.state == ReceiverState::Ready)
     }
 }
 
@@ -435,9 +466,11 @@ async fn authorize(
     mode: Authorization,
     action: &str,
 ) -> Result<(), MethodError> {
-    if mode == Authorization::Open {
-        return Ok(());
-    }
+    let role = match mode {
+        Authorization::Open => return Ok(()),
+        Authorization::Polkit => Role::Receivers,
+        Authorization::PadsPolkit => Role::Pads,
+    };
     let Some(sender) = header.sender() else {
         return Err(MethodError::access_denied("caller unknown"));
     };
@@ -445,7 +478,7 @@ async fn authorize(
         .primary()
         .flags()
         .contains(Flags::AllowInteractiveAuth);
-    authorize_sender(connection, sender, interactive, action).await
+    authorize_sender(connection, sender, interactive, &role.action(action)).await
 }
 
 /// polkit's verdict for `sender` on `action`; never for a name that left.
@@ -748,11 +781,24 @@ impl ManagerIface {
 
     #[zbus(property)]
     fn receivers(&self) -> Vec<OwnedObjectPath> {
-        lock(&self.shared)
+        let shared = lock(&self.shared);
+        shared
             .receivers
             .keys()
-            .map(|index| path(&receiver_path(*index)))
+            .filter(|index| !shared.stands_for_none(**index))
+            .map(|index| path(&shared.role.receiver_path(*index)))
             .collect()
+    }
+
+    // Controllers that no receiver has. Those on one are in its own list.
+    #[zbus(property)]
+    fn controllers(&self) -> Vec<OwnedObjectPath> {
+        let shared = lock(&self.shared);
+        if shared.stands_for_none(0) {
+            shared.listed(0)
+        } else {
+            Vec::new()
+        }
     }
 }
 
@@ -899,16 +945,7 @@ impl ReceiverIface {
 
     #[zbus(property)]
     fn controllers(&self) -> Vec<OwnedObjectPath> {
-        lock(&self.shared)
-            .receivers
-            .get(&self.index)
-            .map(|slot| {
-                slot.listed
-                    .iter()
-                    .map(|key| path(&controller_path(*key)))
-                    .collect()
-            })
-            .unwrap_or_default()
+        lock(&self.shared).listed(self.index)
     }
 }
 
@@ -997,10 +1034,22 @@ impl ControllerIface {
         self.info(|c, _| read(c)).unwrap_or_default()
     }
 
+    /// Refuse what this controller does not offer although others of this
+    /// service may.
+    fn check(shared: &Shared, receiver: u32, key: u64, feature: &str) -> Result<(), MethodError> {
+        if shared.offers(receiver, key, feature) {
+            return Ok(());
+        }
+        Err(MethodError::not_supported(format!(
+            "this controller does not offer {feature}"
+        )))
+    }
+
     /// The authorization mode and the tuning store, if the driver keeps
     /// tuning.
     fn tuning_store(&self) -> Result<(Authorization, TuningStore), MethodError> {
         let shared = lock(&self.shared);
+        Self::check(&shared, self.receiver, self.key, features::TUNING)?;
         let store = shared.tuning.clone().ok_or_else(|| {
             MethodError::not_supported("this driver keeps no per-controller tuning")
         })?;
@@ -1042,6 +1091,9 @@ impl ControllerIface {
     fn kept(&self) -> Option<Settings> {
         let shared = lock(&self.shared);
         let store = shared.tuning.as_ref()?;
+        if !shared.offers(self.receiver, self.key, features::TUNING) {
+            return None;
+        }
         Some(
             stable_id(&shared, self.receiver, self.key)
                 .map(|id| store.settings(&id))
@@ -1126,6 +1178,12 @@ impl ControllerIface {
         #[zbus(connection)] connection: &zbus::Connection,
     ) -> Result<(), MethodError> {
         let mode = self.present(false)?;
+        Self::check(
+            &lock(&self.shared),
+            self.receiver,
+            self.key,
+            features::POWER_OFF,
+        )?;
         authorize(connection, &header, mode, action::DISCONNECT).await?;
         self.present(false)?;
         queue(
@@ -1176,6 +1234,12 @@ impl ControllerIface {
             ));
         }
         let authorization = self.present(true)?;
+        Self::check(
+            &lock(&self.shared),
+            self.receiver,
+            self.key,
+            features::GUIDE_LED,
+        )?;
         authorize(connection, &header, authorization, action::TUNE).await?;
         self.present(true)?;
         // Kept for the next connection when the controller has a stable
@@ -1435,10 +1499,14 @@ impl ControllerIface {
             return Ok(());
         }
         let mode = self.present(true)?;
-        if lock(&self.shared).tuning.is_none() {
-            return Err(MethodError::not_supported(
-                "this driver has no input preview",
-            ));
+        {
+            let shared = lock(&self.shared);
+            Self::check(&shared, self.receiver, self.key, features::PREVIEW)?;
+            if shared.tuning.is_none() {
+                return Err(MethodError::not_supported(
+                    "this driver has no input preview",
+                ));
+            }
         }
         authorize(connection, &header, mode, action::TUNE).await?;
         self.present(true)?;
@@ -1478,6 +1546,12 @@ impl ControllerIface {
             return Err(MethodError::invalid_args("duration not 1–5000 ms"));
         }
         let mode = self.present(true)?;
+        Self::check(
+            &lock(&self.shared),
+            self.receiver,
+            self.key,
+            features::TRIGGER_RUMBLE,
+        )?;
         authorize(connection, &header, mode, action::TEST).await?;
         self.present(true)?;
         queue(
@@ -1558,6 +1632,12 @@ impl ControllerIface {
         #[zbus(connection)] connection: &zbus::Connection,
     ) -> Result<(), MethodError> {
         let mode = self.present(true)?;
+        Self::check(
+            &lock(&self.shared),
+            self.receiver,
+            self.key,
+            features::RUMBLE,
+        )?;
         authorize(connection, &header, mode, action::TEST).await?;
         self.present(true)?;
         queue(
@@ -1590,7 +1670,11 @@ impl ControllerIface {
         };
         let (rumbles, blinks) = {
             let shared = lock(&self.shared);
-            (has(&shared, rumble), has(&shared, blink))
+            let offers = |feature| shared.offers(self.receiver, self.key, feature);
+            (
+                offers(features::RUMBLE) && has(&shared, rumble),
+                offers(features::GUIDE_LED) && has(&shared, blink),
+            )
         };
         if !rumbles && !blinks {
             return Err(MethodError::not_supported(
@@ -1616,22 +1700,38 @@ impl ControllerIface {
 
     #[zbus(property(emits_changed_signal = "const"))]
     fn receiver(&self) -> OwnedObjectPath {
-        path(&receiver_path(self.receiver))
+        let shared = lock(&self.shared);
+        if shared.stands_for_none(self.receiver) {
+            return path("/");
+        }
+        path(&shared.role.receiver_path(self.receiver))
     }
 
     #[zbus(property(emits_changed_signal = "const"))]
     fn connection(&self) -> String {
-        connection::RECEIVER.into()
+        self.info(|c, _| c.origin.as_ref().map(|o| o.connection))
+            .flatten()
+            .unwrap_or(connection::RECEIVER)
+            .into()
     }
 
     #[zbus(property(emits_changed_signal = "const"))]
     fn driver(&self) -> String {
-        lock(&self.shared).driver.clone()
+        self.info(|c, _| c.origin.as_ref().map(|o| o.driver.to_owned()))
+            .flatten()
+            .unwrap_or_else(|| lock(&self.shared).driver.clone())
     }
 
     #[zbus(property)]
     fn features(&self) -> Vec<String> {
-        lock(&self.shared).controller_features.clone()
+        let shared = lock(&self.shared);
+        // In the order of the service's list, and nothing that is not there.
+        shared
+            .controller_features
+            .iter()
+            .filter(|f| shared.offers(self.receiver, self.key, f))
+            .cloned()
+            .collect()
     }
 
     #[zbus(property)]
@@ -1718,6 +1818,9 @@ impl ControllerIface {
         let Some(store) = &shared.tuning else {
             return HashMap::new();
         };
+        if !shared.offers(self.receiver, self.key, features::TUNING) {
+            return HashMap::new();
+        }
         let profile = stable_id(&shared, self.receiver, self.key)
             .map(|id| store.get(&id))
             .unwrap_or_default();
@@ -1835,7 +1938,7 @@ impl HeadsetIface {
             }
             let allowed = match (Self::present(&shared, receiver, key), &sender) {
                 (Ok(Authorization::Open), _) => true,
-                (Ok(Authorization::Polkit), Some(sender)) => {
+                (Ok(_), Some(sender)) => {
                     authorize_sender(&connection, sender, false, action::SOUND)
                         .await
                         .is_ok()
@@ -1894,7 +1997,11 @@ impl HeadsetIface {
 
     #[zbus(property(emits_changed_signal = "const"))]
     fn controller(&self) -> OwnedObjectPath {
-        path(&controller_path(self.info.controller))
+        path(
+            &lock(&self.shared)
+                .role
+                .controller_path(self.info.controller),
+        )
     }
 
     #[zbus(property(emits_changed_signal = "const"))]
@@ -2090,7 +2197,47 @@ impl Server {
             Bus::System => (Builder::system()?, Authorization::Polkit),
             Bus::Session => (Builder::session()?, Authorization::Open),
         };
-        Self::serve_with(builder, config, authorization, true, kernel)
+        Self::serve_with(
+            builder,
+            config,
+            authorization,
+            true,
+            kernel,
+            Role::Receivers,
+        )
+    }
+
+    /// The service of controllers that other drivers run ([`Role::Pads`]):
+    /// publish them with the handle of index 0, each with its
+    /// [`crate::Origin`].
+    pub fn start_pads(
+        bus: Bus,
+        config: Config,
+        offers: KernelFeatures,
+    ) -> Result<Self, StartError> {
+        let (builder, authorization) = match bus {
+            Bus::System => (Builder::system()?, Authorization::PadsPolkit),
+            Bus::Session => (Builder::session()?, Authorization::Open),
+        };
+        Self::serve_pads(builder, config, authorization, true, offers)
+    }
+
+    /// [`Self::serve`] for [`Self::start_pads`].
+    pub fn serve_pads(
+        builder: Builder<'_>,
+        config: Config,
+        authorization: Authorization,
+        own_name: bool,
+        offers: KernelFeatures,
+    ) -> Result<Self, StartError> {
+        Self::serve_with(
+            builder,
+            config,
+            authorization,
+            own_name,
+            Some(offers),
+            Role::Pads,
+        )
     }
 
     /// Serve on the connection `builder` makes; without `own_name` (a
@@ -2101,7 +2248,14 @@ impl Server {
         authorization: Authorization,
         own_name: bool,
     ) -> Result<Self, StartError> {
-        Self::serve_with(builder, config, authorization, own_name, None)
+        Self::serve_with(
+            builder,
+            config,
+            authorization,
+            own_name,
+            None,
+            Role::Receivers,
+        )
     }
 
     /// [`Self::serve`] as the kernel service: with the module's features.
@@ -2112,7 +2266,14 @@ impl Server {
         own_name: bool,
         kernel: KernelFeatures,
     ) -> Result<Self, StartError> {
-        Self::serve_with(builder, config, authorization, own_name, Some(kernel))
+        Self::serve_with(
+            builder,
+            config,
+            authorization,
+            own_name,
+            Some(kernel),
+            Role::Receivers,
+        )
     }
 
     fn serve_with(
@@ -2121,6 +2282,7 @@ impl Server {
         authorization: Authorization,
         own_name: bool,
         mut kernel: Option<KernelFeatures>,
+        role: Role,
     ) -> Result<Self, StartError> {
         if let Some(kernel) = &mut kernel {
             agree(&mut config, kernel);
@@ -2130,6 +2292,7 @@ impl Server {
         let previews = Previews::default();
         let first = Queues::new(0, update_tx.clone(), previews.clone());
         let shared = Arc::new(Mutex::new(Shared {
+            role,
             driver: config.backend.clone(),
             controller_features: features
                 .iter()
@@ -2162,32 +2325,32 @@ impl Server {
         // wait until zbus listens for method calls before it reads from the
         // socket. Otherwise a call arriving in between is dropped unanswered
         // and its caller waits forever.
-        let connection = builder
-            .serve_at(MANAGER_PATH, ObjectManager)?
-            .serve_at(
-                MANAGER_PATH,
-                ManagerIface {
-                    shared: Arc::clone(&shared),
-                    backend: config.backend,
-                    backend_version: config.backend_version,
-                    supported_products: config.supported_products,
-                    features,
-                    controller_wake: config.controller_wake,
-                    idle_power_off: config.idle_power_off,
-                    authorization,
-                },
-            )?
-            .serve_at(
-                receiver_path(0),
+        let mut builder = builder.serve_at(role.root(), ObjectManager)?.serve_at(
+            role.root(),
+            ManagerIface {
+                shared: Arc::clone(&shared),
+                backend: config.backend,
+                backend_version: config.backend_version,
+                supported_products: config.supported_products,
+                features,
+                controller_wake: config.controller_wake,
+                idle_power_off: config.idle_power_off,
+                authorization,
+            },
+        )?;
+        if role == Role::Receivers {
+            builder = builder.serve_at(
+                role.receiver_path(0),
                 ReceiverIface {
                     index: 0,
                     shared: Arc::clone(&shared),
                 },
-            )?
-            .build()?;
+            )?;
+        }
+        let connection = builder.build()?;
         if own_name {
-            match connection.request_name_with_flags(BUS_NAME, RequestNameFlags::DoNotQueue.into())
-            {
+            let name = role.bus_name();
+            match connection.request_name_with_flags(name, RequestNameFlags::DoNotQueue.into()) {
                 Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner) => {}
                 Ok(RequestNameReply::Exists | RequestNameReply::InQueue) => {
                     return Err(StartError::NameTaken);
@@ -2335,6 +2498,7 @@ fn handle_update(
     published: &mut HashMap<u32, Published>,
     unsent: &mut HashSet<String>,
 ) -> zbus::Result<()> {
+    let role = lock(shared).role;
     match update {
         Update::Snapshot(index, snapshot) => {
             let published = published.entry(index).or_default();
@@ -2358,11 +2522,15 @@ fn handle_update(
                 // The state goes with the receiver: drop what it still
                 // exported rather than leave it on the bus for good.
                 for key in &state.exported {
-                    let _ =
-                        remove_object::<ControllerIface>(connection, &controller_path(*key), true);
+                    let _ = remove_object::<ControllerIface>(
+                        connection,
+                        &role.controller_path(*key),
+                        true,
+                    );
                 }
                 for key in &state.headsets {
-                    let _ = remove_object::<HeadsetIface>(connection, &headset_path(*key), true);
+                    let _ =
+                        remove_object::<HeadsetIface>(connection, &role.headset_path(*key), true);
                 }
             }
             let removed = remove_receiver(connection, shared, index);
@@ -2376,7 +2544,7 @@ fn handle_update(
         Update::IdlePowerOff => {
             let manager = connection
                 .object_server()
-                .interface::<_, ManagerIface>(MANAGER_PATH)?;
+                .interface::<_, ManagerIface>(role.root())?;
             zbus::block_on(
                 manager
                     .get()
@@ -2401,12 +2569,15 @@ fn kept_changed(
     if unsent.is_empty() {
         return Ok(());
     }
-    let keys = lock(shared).with_ids(unsent);
+    let (keys, role) = {
+        let shared = lock(shared);
+        (shared.with_ids(unsent), shared.role)
+    };
     for key in keys {
         // One without an object yet is announced with the new settings.
         if let Ok(controller) = connection
             .object_server()
-            .interface::<_, ControllerIface>(controller_path(key).as_str())
+            .interface::<_, ControllerIface>(role.controller_path(key).as_str())
         {
             zbus::block_on(controller.get().kept_changed(controller.signal_emitter()))?;
         }
@@ -2458,11 +2629,14 @@ fn preview(
     key: u64,
     raw: RawSticks,
 ) -> zbus::Result<()> {
-    let watchers = lock(shared).previews.watchers(key);
+    let (watchers, role) = {
+        let shared = lock(shared);
+        (shared.previews.watchers(key), shared.role)
+    };
     if watchers.is_empty() {
         return Ok(());
     }
-    let at = controller_path(key);
+    let at = role.controller_path(key);
     let Ok(controller) = connection
         .object_server()
         .interface::<_, ControllerIface>(at.as_str())
@@ -2520,7 +2694,8 @@ fn add_receiver(
             return Ok(());
         }
     }
-    let at = receiver_path(index);
+    let role = lock(shared).role;
+    let at = role.receiver_path(index);
     connection.object_server().at(
         at.as_str(),
         ReceiverIface {
@@ -2530,16 +2705,17 @@ fn add_receiver(
     )?;
     // Listed only once it can be called.
     lock(shared).receivers.insert(index, slot);
-    receivers_changed(connection)
+    receivers_changed(connection, role)
 }
 
 /// Unlist receiver `index`, then remove its object.
 fn remove_receiver(connection: &Connection, shared: &SharedRef, index: u32) -> zbus::Result<()> {
+    let role = lock(shared).role;
     if lock(shared).receivers.remove(&index).is_none() {
         return Ok(());
     }
-    let listed = receivers_changed(connection);
-    let at = receiver_path(index);
+    let listed = receivers_changed(connection, role);
+    let at = role.receiver_path(index);
     // No later update comes for this receiver, so finish a failed removal
     // at once.
     remove_object::<ReceiverIface>(connection, &at, false)
@@ -2547,10 +2723,10 @@ fn remove_receiver(connection: &Connection, shared: &SharedRef, index: u32) -> z
         .and(listed)
 }
 
-fn receivers_changed(connection: &Connection) -> zbus::Result<()> {
+fn receivers_changed(connection: &Connection, role: Role) -> zbus::Result<()> {
     let manager = connection
         .object_server()
-        .interface::<_, ManagerIface>(MANAGER_PATH)?;
+        .interface::<_, ManagerIface>(role.root())?;
     zbus::block_on(manager.get().receivers_changed(manager.signal_emitter()))
 }
 
@@ -2566,7 +2742,8 @@ fn remove_object<I: Interface>(
         Err(zbus::Error::InterfaceNotFound) if resync => {
             // A failed send can leave the interface gone while clients
             // still have it. zbus has no further removal to announce.
-            let emitter = SignalEmitter::new(connection.inner(), MANAGER_PATH)?;
+            let root = at.rsplit_once('/').map_or(at, |(root, _)| root);
+            let emitter = SignalEmitter::new(connection.inner(), root)?;
             zbus::block_on(ObjectManager::interfaces_removed(
                 &emitter,
                 ObjectPath::try_from(at)?,
@@ -2659,6 +2836,10 @@ fn emit(
     published: &mut Published,
 ) -> zbus::Result<()> {
     let server = connection.object_server();
+    let (role, hidden) = {
+        let shared = lock(shared);
+        (shared.role, shared.stands_for_none(index))
+    };
     let old: HashMap<u64, &ControllerInfo> =
         previous.controllers.iter().map(|c| (c.key, c)).collect();
     let new_keys: HashSet<u64> = next.controllers.iter().map(|c| c.key).collect();
@@ -2666,7 +2847,7 @@ fn emit(
     published.paired_sent.retain(|k| new_keys.contains(k));
 
     for info in &next.controllers {
-        let at = controller_path(info.key);
+        let at = role.controller_path(info.key);
         let newly_tracked = published.exported.insert(info.key);
         if resync && !newly_tracked {
             // Unlist before removing, even though the same path will return.
@@ -2708,7 +2889,7 @@ fn emit(
         .filter(|k| !new_keys.contains(k))
         .collect();
     for key in leaving {
-        let at = controller_path(key);
+        let at = role.controller_path(key);
         remove_object::<ControllerIface>(connection, &at, resync)?;
         published.exported.remove(&key);
         // Keys never come back, and one that left stops blinking anyway.
@@ -2717,12 +2898,19 @@ fn emit(
         shared.identifying.remove(&key);
     }
 
-    let receiver = server.interface::<_, ReceiverIface>(receiver_path(index).as_str())?;
+    let old_keys: Vec<u64> = previous.controllers.iter().map(|c| c.key).collect();
+    let next_keys: Vec<u64> = next.controllers.iter().map(|c| c.key).collect();
+    if hidden {
+        if resync || old_keys != next_keys {
+            let manager = server.interface::<_, ManagerIface>(role.root())?;
+            zbus::block_on(manager.get().controllers_changed(manager.signal_emitter()))?;
+        }
+        return Ok(());
+    }
+    let receiver = server.interface::<_, ReceiverIface>(role.receiver_path(index).as_str())?;
     let emitter = receiver.signal_emitter();
     let iface = receiver.get();
     receiver_changed(&iface, emitter, &previous.receiver, &next.receiver, resync)?;
-    let old_keys: Vec<u64> = previous.controllers.iter().map(|c| c.key).collect();
-    let next_keys: Vec<u64> = next.controllers.iter().map(|c| c.key).collect();
     if resync || old_keys != next_keys {
         zbus::block_on(iface.controllers_changed(emitter))?;
     }
@@ -2731,7 +2919,7 @@ fn emit(
             && info.state == ControllerState::Connected
             && !published.paired_sent.contains(&info.key)
         {
-            let at = controller_path(info.key);
+            let at = role.controller_path(info.key);
             let at = ObjectPath::try_from(at.as_str())?;
             zbus::block_on(ReceiverIface::paired(emitter, at))?;
             published.paired_sent.insert(info.key);
@@ -2749,6 +2937,7 @@ fn emit_headsets(
     published: &mut Published,
 ) -> zbus::Result<()> {
     let server = connection.object_server();
+    let role = lock(shared).role;
     let stays = |key: u64| next.headsets.iter().any(|h| h.key == key);
     let resync = published.resync;
     for key in published.headsets.iter().copied().collect::<Vec<_>>() {
@@ -2759,13 +2948,13 @@ fn emit_headsets(
             let sockets = lock(shared).sockets.clone();
             sockets.close(key);
         }
-        remove_object::<HeadsetIface>(connection, &headset_path(key), resync)?;
+        remove_object::<HeadsetIface>(connection, &role.headset_path(key), resync)?;
         published.headsets.remove(&key);
     }
     for info in &next.headsets {
         if published.headsets.insert(info.key) {
             server.at(
-                headset_path(info.key).as_str(),
+                role.headset_path(info.key).as_str(),
                 HeadsetIface {
                     info: info.clone(),
                     receiver: index,
@@ -2851,6 +3040,11 @@ fn controller_changed(
     }
     if previous.is_none_or(|a| a.hardware != b.hardware) {
         zbus::block_on(iface.hardware_version_changed(emitter))?;
+    }
+    if previous.is_none_or(|a| a.origin != b.origin) {
+        zbus::block_on(iface.features_changed(emitter))?;
+        // What it does not offer has no settings to show.
+        zbus::block_on(iface.settings_changed(emitter))?;
     }
     if previous.is_none_or(|a| a.id != b.id) {
         zbus::block_on(iface.id_changed(emitter))?;

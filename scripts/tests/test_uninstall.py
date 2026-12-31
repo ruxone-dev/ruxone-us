@@ -38,6 +38,7 @@ class Uninstall(unittest.TestCase):
         self.addCleanup(self.root.cleanup)
         self.firmware = os.path.join(self.root.name, "firmware")
         self.ruxoned = os.path.join(self.root.name, "ruxoned")
+        self.pads = os.path.join(self.root.name, "ruxone-pads")
         os.makedirs(os.path.join(self.root.name, "sys", "bus", "usb", "devices"))
         os.makedirs(self.firmware)
 
@@ -48,7 +49,8 @@ class Uninstall(unittest.TestCase):
                    "RUXONE_US_TEST_SYSFS": os.path.join(self.root.name, "sys"),
                    "RUXONE_US_TEST_FIRMWARE_DIR": self.firmware,
                    "RUXONE_US_TEST_MODULES_DIR": os.path.join(self.root.name, "modules"),
-                   "RUXONE_US_TEST_RUXONED": self.ruxoned}
+                   "RUXONE_US_TEST_RUXONED": self.ruxoned,
+                   "RUXONE_US_TEST_PADS": self.pads}
         environ.update(env)
         result = subprocess.run(["bash", SCRIPT, "--dry-run", *args], env=environ,
                                 capture_output=True, text=True, check=False)
@@ -80,7 +82,8 @@ class Uninstall(unittest.TestCase):
         _, out, _ = self.run_script("--purge", FAKE_ENTRIES="passwd:ruxone-us group:ruxone-us")
         self.assertIn("+ rm -rf -- /var/lib/ruxone-us /etc/ruxone-us", out)
         self.assertIn("+ userdel ruxone-us", out)
-        self.assertLess(out.index("systemctl stop ruxoned.service"), out.index("rm -rf"))
+        for service in ("ruxoned", "ruxone-pads"):
+            self.assertLess(out.index(f"systemctl stop {service}.service"), out.index("rm -rf"))
         self.assertIn("+ groupdel ruxone-us", out)
 
     def test_takes_the_access_to_uinput_back(self):
@@ -140,6 +143,15 @@ class Uninstall(unittest.TestCase):
         self.assertNotIn("stop ruxone-firmware.socket", out)
         self.assertNotIn("stop ruxoned.service", out)
         self.assertIn("ruxoned", err)
+
+    def test_purge_keeps_the_state_and_account_ruxone_pads_uses(self):
+        open(self.pads, "w").close()
+        _, out, err = self.run_script("--purge", FAKE_ENTRIES="passwd:ruxone-us group:ruxone-us")
+        for text in ("/var/lib/ruxone-us", "userdel", "groupdel", "stop ruxone-pads.service", "/dev/uinput"):
+            self.assertNotIn(text, out)
+        # It has no use for the firmware.
+        self.assertIn("stop ruxone-firmware.socket", out)
+        self.assertIn("ruxone-pads", err)
 
     def test_make_leaves_what_ruxoned_uses(self):
         shared = ["usr/share/dbus-1/system.d/org.ruxone.Manager1.conf",

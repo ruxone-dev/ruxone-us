@@ -24,7 +24,7 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
       # Each library built into the packages needs its licence text.
-      - run: scripts/crate-licenses.py ruxone-usd ruxone-us-audio ruxoned >/dev/null
+      - run: scripts/crate-licenses.py ruxone-usd ruxone-us-audio ruxoned ruxone-pads >/dev/null
       # The fetcher embeds crates/firmware/digests.txt (cargo test checks it);
       # ruxone-tools CI checks its copy against this repository.
       - run: shellcheck -S warning scripts/*.sh packaging/*.sh packaging/debian/*.{config,postinst,preinst,prerm}

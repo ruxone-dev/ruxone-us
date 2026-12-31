@@ -20,6 +20,9 @@ exit "${FAKE_STATUS:-0}"
 '''
 
 
+SERVICES = ("ruxone-us", "ruxoned", "ruxone-pads")
+
+
 class ServiceSetup(unittest.TestCase):
     """The script with its absolute paths moved below a temporary folder."""
 
@@ -34,7 +37,7 @@ class ServiceSetup(unittest.TestCase):
             os.chmod(self.make("bin/" + name, STUB), 0o755)
         with open(SCRIPT) as f:
             text = f.read()
-        for top in ("/usr/bin/", "/run/systemd", "/sys/class/", "/sys/bus/", "/dev/uinput", "/dev/uhid", "/dev/bus/"):
+        for top in ("/usr/bin/", "/run/systemd", "/sys/class/", "/sys/bus/", "/dev/uinput", "/dev/uhid", "/dev/bus/", "/dev/input/"):
             self.assertIn(top, text)
             text = text.replace(top, self.root + top)
         self.script = self.make("service-setup", text)
@@ -73,13 +76,15 @@ class ServiceSetup(unittest.TestCase):
     def test_does_nothing_while_the_service_runs(self):
         self.receiver()
         self.make("sys/class/ruxone/rx0/pairing")
-        for service in ("ruxone-us", "ruxoned"):
+        for service in SERVICES:
             _, out, _ = self.run_script("install", service, FAKE_ACTIVE="0")
             self.assertEqual(out, f"+ systemctl --quiet is-active {service}.service\n")
 
     def test_the_account_comes_before_the_rules(self):
-        for service in ("ruxone-us", "ruxoned"):
+        for service in SERVICES:
             _, out, _ = self.run_script("install", service)
+            account = "ruxone-pads" if service == "ruxone-pads" else "ruxone-us"
+            self.assertIn(f"+ systemd-sysusers /usr/lib/sysusers.d/{account}.conf\n", out)
             order = [out.index(word) for word in ("sysusers", "daemon-reload", "ReloadConfig", "--reload", "trigger")]
             self.assertEqual(order, sorted(order))
             self.assertNotIn("systemctl --no-block start", out)
@@ -102,6 +107,17 @@ class ServiceSetup(unittest.TestCase):
             self.assertTrue("subsystem-match=input" not in line or "--parent-match=" in line, line)
         self.assertTrue(out.endswith("+ systemctl --no-block start ruxoned.service\n"))
 
+    def test_ruxone_pads_takes_controllers_on_a_cable(self):
+        self.make("sys/bus/usb/drivers/xpad/1-2:1.0/input/input7/event7")
+        self.make("sys/bus/usb/drivers/xpad/module/version")
+        self.receiver()
+        _, out, _ = self.run_script("install", "ruxone-pads")
+        parent = self.root + "/sys/bus/usb/drivers/xpad/1-2:1.0"
+        self.assertTrue(out.endswith(f"+ udevadm trigger --action=add --parent-match={parent} --subsystem-match=input --settle\n"
+                                     "+ systemctl --no-block start ruxone-pads.service\n"), out)
+        self.assertEqual(out.count("parent-match"), 1)
+        self.assertNotIn("idVendor", out)
+
     def test_says_how_to_switch_the_wifi_driver_off(self):
         for config in ("", "blacklist mt76x2\\nblacklist mt76x2u_x\\n", "alias usb:v045Ep02FEd* mt76x2u\\n"):
             for active in ("0", "3"):
@@ -120,7 +136,8 @@ class ServiceSetup(unittest.TestCase):
         for line in ("blacklist mt76x2u", "install mt76x2u /bin/false", "install mt76x2u /usr/bin/true"):
             self.run_script("install", "ruxone-us", FAKE_CONFIG="options x y=1\\n" + line + "\\n")
             self.assertEqual(self.stdout, "", line)
-        for args in (("install", "ruxoned"), ("remove", "ruxone-us"), ("remove", "ruxoned")):
+        for args in (("install", "ruxoned"), ("remove", "ruxone-us"), ("remove", "ruxoned"),
+                     ("install", "ruxone-pads"), ("remove", "ruxone-pads")):
             self.run_script(*args)
             self.assertEqual(self.stdout, "", args)
 
@@ -145,7 +162,7 @@ class ServiceSetup(unittest.TestCase):
         self.assertNotIn("/dev/uhid", out)
 
     def test_remove_takes_the_access_to_uinput_back(self):
-        for service in ("ruxone-us", "ruxoned"):
+        for service in SERVICES:
             _, out, _ = self.run_script("remove", service)
             self.assertTrue(out.endswith(f"+ systemd-tmpfiles --create -\na+ {self.root}/dev/uinput - - - - g:ruxone-us:---\n"), out)
 
@@ -157,6 +174,20 @@ class ServiceSetup(unittest.TestCase):
             if service == "ruxone-us":
                 expected += f"+ systemd-tmpfiles --create -\na+ {self.root}/dev/uhid - - - - g:ruxone-us:---\n"
             self.assertEqual(out, expected)
+            os.remove(program)
+
+    def test_ruxone_pads_and_a_receivers_service_leave_each_other_alone(self):
+        pads = self.make("usr/bin/ruxone-pads")
+        for service in ("ruxone-us", "ruxoned"):
+            _, out, _ = self.run_script("remove", service)
+            # The firmware is of no use to ruxone-pads.
+            self.assertIn("+ systemctl stop ruxone-firmware.socket\n", out)
+            self.assertNotIn("/dev/uinput", out)
+        os.remove(pads)
+        for other in ("ruxone-usd", "ruxoned"):
+            program = self.make("usr/bin/" + other)
+            self.assertEqual(self.run_script("remove", "ruxone-pads")[1],
+                             "+ systemctl stop ruxone-pads.service\n+ udevadm settle --timeout=10\n")
             os.remove(program)
 
 

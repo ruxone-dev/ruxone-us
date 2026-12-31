@@ -10,7 +10,7 @@ usage() {
   echo '  --purge     also remove the kept state (/var/lib/ruxone-us: controller ID key,'
   echo '              names, tuning, profiles, wake setting), /etc/ruxone-us and the'
   echo '              ruxone-us service account; the state and the account stay while'
-  echo '              ruxoned, the service of the kernel drivers, is installed: it uses them too'
+  echo '              ruxoned or ruxone-pads is installed: they use them too'
   echo '  --firmware  also remove the receiver firmware /usr/lib/firmware/xone_dongle_*.bin;'
   echo '              kept while an installed or loaded xone, ruxone or ruxone-c kernel'
   echo '              module or a package still uses it'
@@ -29,14 +29,20 @@ for arg in "$@"; do
 done
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-sysfs=/sys firmware_dir=/usr/lib/firmware ruxoned=/usr/bin/ruxoned modules_dir=/lib/modules
+sysfs=/sys firmware_dir=/usr/lib/firmware ruxoned=/usr/bin/ruxoned pads=/usr/bin/ruxone-pads modules_dir=/lib/modules
 # The tests point these elsewhere; only a dry run honours that.
 if [[ $dry_run == yes ]]; then
   sysfs=${RUXONE_US_TEST_SYSFS:-$sysfs}
   firmware_dir=${RUXONE_US_TEST_FIRMWARE_DIR:-$firmware_dir}
   ruxoned=${RUXONE_US_TEST_RUXONED:-$ruxoned}
+  pads=${RUXONE_US_TEST_PADS:-$pads}
   modules_dir=${RUXONE_US_TEST_MODULES_DIR:-$modules_dir}
 fi
+
+# Another service of ours that uses the state, the account and /dev/uinput too.
+neighbour=
+[[ ! -e $pads ]] || neighbour='ruxone-pads, the service for controllers of other drivers,'
+[[ ! -e $ruxoned ]] || neighbour='ruxoned, the service of the kernel drivers,'
 
 # Runs a command that changes the system: as root, through sudo when needed.
 as_root() {
@@ -145,8 +151,8 @@ if command -v udevadm >/dev/null; then
       as_root chown root:root -- "$node"
     fi
   done
-  # ruxoned keeps its access. Before the account goes: the entry has its name.
-  if [[ ! -e $ruxoned ]] && getent group ruxone-us >/dev/null; then
+  # Another service keeps its access. Before the account goes: the entry has its name.
+  if [[ -z $neighbour ]] && getent group ruxone-us >/dev/null; then
     as_root systemd-tmpfiles --create - <<'ACL'
 a+ /dev/uinput - - - - g:ruxone-us:---
 ACL
@@ -159,15 +165,17 @@ fi
 
 kept_state=no
 if [[ $purge == yes ]]; then
-  if [[ -e $ruxoned ]]; then
-    echo 'Keeping /var/lib/ruxone-us and the ruxone-us account: ruxoned, the service of the kernel drivers, uses them.' >&2
+  if [[ -n $neighbour ]]; then
+    echo "Keeping /var/lib/ruxone-us and the ruxone-us account: $neighbour uses them." >&2
     kept_state=yes
     as_root rm -rf -- /etc/ruxone-us
   else
-    # Its program was deleted by hand, but it still runs as the account.
-    if [[ $(systemctl show --property=LoadState --value ruxoned.service 2>/dev/null) == loaded ]]; then
-      as_root systemctl stop ruxoned.service
-    fi
+    # The program was deleted by hand, but it still runs as the account.
+    for unit in ruxoned.service ruxone-pads.service; do
+      if [[ $(systemctl show --property=LoadState --value "$unit" 2>/dev/null) == loaded ]]; then
+        as_root systemctl stop "$unit"
+      fi
+    done
     as_root rm -rf -- /var/lib/ruxone-us /etc/ruxone-us
   fi
   if [[ $kept_state == no ]] && getent passwd ruxone-us >/dev/null; then
@@ -216,9 +224,9 @@ if [[ $dry_run == yes ]]; then
 fi
 echo 'ruxone-us removed.'
 if [[ $purge == no ]]; then
-  echo 'Kept: controller state in /var/lib/ruxone-us, /etc/ruxone-us and the ruxone-us account (remove them with --purge, unless ruxoned uses them).'
+  echo 'Kept: controller state in /var/lib/ruxone-us, /etc/ruxone-us and the ruxone-us account (remove them with --purge, unless ruxoned or ruxone-pads uses them).'
 elif [[ $kept_state == yes ]]; then
-  echo 'Kept: controller state in /var/lib/ruxone-us and the ruxone-us account, for ruxoned.'
+  echo 'Kept: controller state in /var/lib/ruxone-us and the ruxone-us account, for our other service.'
 fi
 if [[ $firmware == no ]]; then
   echo 'Kept: the receiver firmware in /usr/lib/firmware (remove it with --firmware).'

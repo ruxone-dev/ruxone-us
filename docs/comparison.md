@@ -97,7 +97,7 @@ ruxone-us is also the reference for the other two: what it finds out about the r
 | Version compared | This one | 0.6.2, 27 December 2026 | No releases; state of 7 December 2026 | 0.5; last change April 2022, no longer developed | 0.10.6, 25 December 2026 | Linux 7.4, 23 December 2026 |
 | Runs as | Service | Kernel module | Kernel module | Service | Kernel module | Part of Linux |
 | Xbox Wireless Adapter (Xbox One and Series) | **Yes** | **Yes** | **Yes** | **Yes**, Series untested | No | No |
-| Cable | No | Yes | No | No | Only the Xbox Nano Controller, experimental (new in 0.10.6) | **Yes** |
+| Cable | No, but [tuning](dbus.md#ruxone-pads) for xpad's controllers, tried with one Series S | Yes | No | No | Only the Xbox Nano Controller, experimental (new in 0.10.6) | **Yes** |
 | Bluetooth | No | No | No | No | **Yes** | No |
 | Picks a channel by measured load | **Yes** | No | No | No | – | – |
 | Several receivers at once | Yes, hardware-unverified | Yes | Yes | No | – | – |

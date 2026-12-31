@@ -16,6 +16,7 @@
       <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
     </property>
     <property name="ControllerWake" type="s" access="read"/>
+    <property name="Controllers" type="ao" access="read"/>
     <property name="Features" type="as" access="read">
       <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
     </property>

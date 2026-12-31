@@ -47,6 +47,61 @@ pub const CONTROLLER_INTERFACE: &str = "org.ruxone.Manager1.Controller";
 pub const HEADSET_INTERFACE: &str = "org.ruxone.Manager1.Headset";
 pub const ERROR_PREFIX: &str = "org.ruxone.Manager1.Error";
 
+/// The service for controllers of other drivers (`ruxone-pads`): the same
+/// interfaces under a bus name and an object tree of its own.
+pub const PADS_BUS_NAME: &str = "org.ruxone.Pads1";
+pub const PADS_PATH: &str = "/org/ruxone/Pads1";
+
+/// Which of the two services a server is.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Role {
+    /// `org.ruxone.Manager1`: receivers and the controllers on them.
+    #[default]
+    Receivers,
+    /// `org.ruxone.Pads1`: controllers that another driver runs. They have
+    /// no receiver; the backend publishes them as those of index 0, which
+    /// has no object.
+    Pads,
+}
+
+impl Role {
+    pub const fn bus_name(self) -> &'static str {
+        match self {
+            Self::Receivers => BUS_NAME,
+            Self::Pads => PADS_BUS_NAME,
+        }
+    }
+
+    /// The path of the manager object, above all others.
+    pub const fn root(self) -> &'static str {
+        match self {
+            Self::Receivers => MANAGER_PATH,
+            Self::Pads => PADS_PATH,
+        }
+    }
+
+    pub fn receiver_path(self, index: u32) -> String {
+        format!("{}/receiver{index}", self.root())
+    }
+
+    pub fn controller_path(self, key: u64) -> String {
+        format!("{}/controller{key}", self.root())
+    }
+
+    pub fn headset_path(self, key: u64) -> String {
+        format!("{}/headset{key}", self.root())
+    }
+
+    /// The polkit action for `action` (of [`action`]) in this service: the
+    /// packages of both can be installed together, so each has its own.
+    pub fn action(self, action: &str) -> String {
+        match (self, action.strip_prefix("org.ruxone.")) {
+            (Self::Pads, Some(what)) => format!("org.ruxone.pads.{what}"),
+            _ => action.to_owned(),
+        }
+    }
+}
+
 /// Major version (in the names) and minor version (`Version` property).
 pub const VERSION_MAJOR: u32 = 1;
 pub const VERSION_MINOR: u32 = 19;
@@ -105,17 +160,17 @@ pub fn held_by(driver: &str) -> String {
 
 /// Object path of receiver `index`.
 pub fn receiver_path(index: u32) -> String {
-    format!("{MANAGER_PATH}/receiver{index}")
+    Role::Receivers.receiver_path(index)
 }
 
 /// Object path of controller connection `key`.
 pub fn controller_path(key: u64) -> String {
-    format!("{MANAGER_PATH}/controller{key}")
+    Role::Receivers.controller_path(key)
 }
 
 /// Object path of headset `key`.
 pub fn headset_path(key: u64) -> String {
-    format!("{MANAGER_PATH}/headset{key}")
+    Role::Receivers.headset_path(key)
 }
 
 /// How a controller is connected (`Controller.Connection`).
@@ -229,6 +284,18 @@ pub struct BatteryInfo {
     pub charging_state: String,
 }
 
+/// Where a controller of another driver comes from (minor version 17).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Origin {
+    /// A word of [`connection`].
+    pub connection: &'static str,
+    /// The kernel driver that runs it.
+    pub driver: &'static str,
+    /// What this one offers, in the words of [`features`]. Its methods
+    /// refuse what is not in here.
+    pub features: Vec<&'static str>,
+}
+
 /// What the backend knows about one controller connection.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ControllerInfo {
@@ -256,6 +323,9 @@ pub struct ControllerInfo {
     /// there is none (minor version 1).
     pub input_device: String,
     pub battery: Option<BatteryInfo>,
+    /// `None`: on a receiver, run by the backend's own driver, with
+    /// everything the service offers.
+    pub origin: Option<Origin>,
 }
 
 /// A headset ready for sound (minor version 5).
@@ -450,9 +520,35 @@ mod tests {
         assert!(bus.contains(&format!("<allow own=\"{BUS_NAME}\"/>")));
     }
 
+    /// The same for the service that stands beside it. What it does not offer
+    /// it refuses before it asks polkit.
+    #[test]
+    fn polkit_policy_of_the_pads_service() {
+        let policy = include_str!("../../../data/polkit/org.ruxone.pads.policy");
+        let ours = include_str!("../../../data/polkit/org.ruxone.policy");
+        for id in [action::RENAME, action::TEST, action::TUNE] {
+            let line = format!("<action id=\"{}\">", Role::Pads.action(id));
+            assert!(policy.contains(&line), "{line}");
+            assert!(!ours.contains(&line), "{line}");
+        }
+        let owner =
+            "<annotate key=\"org.freedesktop.policykit.owner\">unix-user:ruxone-us</annotate>";
+        assert_eq!(policy.matches(owner).count(), 3);
+        assert_eq!(policy.matches("<action id=").count(), 3);
+        let bus = include_str!("../../../data/dbus/org.ruxone.Pads1.conf");
+        assert!(bus.contains(&format!("<allow own=\"{PADS_BUS_NAME}\"/>")));
+        assert!(!bus.contains(BUS_NAME));
+    }
+
     #[test]
     fn paths() {
         assert_eq!(receiver_path(0), "/org/ruxone/Manager1/receiver0");
         assert_eq!(controller_path(12), "/org/ruxone/Manager1/controller12");
+        assert_eq!(
+            Role::Pads.controller_path(12),
+            "/org/ruxone/Pads1/controller12"
+        );
+        assert_eq!(Role::Pads.action(action::TUNE), "org.ruxone.pads.tune");
+        assert_eq!(Role::Receivers.action(action::TUNE), action::TUNE);
     }
 }

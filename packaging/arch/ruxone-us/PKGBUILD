@@ -10,7 +10,7 @@ license=('GPL-2.0-or-later')
 depends=('bash' 'coreutils' 'curl' 'dbus' 'glibc' 'libarchive' 'libgcc' 'libpipewire' 'libusb' 'polkit' 'systemd' 'xone-dongle-firmware')
 install=ruxone-us.install
 makedepends=('cargo' 'clang' 'python')
-provides=('ruxone-manager1')
+provides=('ruxone-manager1' 'ruxone-service')
 conflicts=('ruxoned' 'ruxone-us-git' 'xone-dkms' 'xonedo-dkms' 'xonedo-dkms-git' 'xow' 'xow-git')
 # Point source at the release on GitHub before submitting to AUR.
 source=("$pkgname-$pkgver.tar.gz")

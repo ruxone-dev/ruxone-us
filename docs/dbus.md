@@ -1,6 +1,6 @@
 # D-Bus interface `org.ruxone.Manager1`
 
-The one control interface for status and settings apps (`ruxonectl`, TUI, GUI, `ruxone-notify`). Version 1.19. The userspace driver `ruxone-usd` and the experimental kernel service `ruxoned` implement this interface. Apps speak only this interface.
+The one control interface for status and settings apps (`ruxonectl`, TUI, GUI, `ruxone-notify`). Version 1.19. The userspace driver `ruxone-usd` and the experimental kernel service `ruxoned` implement this interface. A third service, [`ruxone-pads`](#ruxone-pads), offers the same interfaces under a bus name of its own, for controllers that another driver runs. Apps speak only this interface.
 
 Machine-readable form: [`dbus/org.ruxone.Manager1.xml`](dbus/org.ruxone.Manager1.xml). The `ruxone-ipc` crate implements it (`crates/ipc`), and a unit test checks that the XML matches the served introspection.
 
@@ -32,10 +32,11 @@ Machine-readable form: [`dbus/org.ruxone.Manager1.xml`](dbus/org.ruxone.Manager1
 | Property | Type | Meaning |
 | --- | --- | --- |
 | `Version` | `u` | Minor version, `19` for this document. |
-| `Backend` | `s` | `ruxone-us` (userspace daemon) or the active kernel class `ruxone` or `ruxone_c` (through `ruxoned`). |
+| `Backend` | `s` | `ruxone-us` (userspace daemon) or the active kernel class `ruxone` or `ruxone_c` (through `ruxoned`), or `ruxone-pads`. |
 | `BackendVersion` | `s` | Version of the serving program, e.g. `0.1.0`. |
 | `SupportedProducts` | `aq` | USB product IDs (vendor `045e`) of the receivers this driver drives. From the driver, never hard-coded in apps. `ruxone-us`: `[0x02fe, 0x02e6, 0x02f9, 0x091e]`. |
 | `Receivers` | `ao` | Receiver objects, in number order. Changes are signalled since minor version 7 (before it was constant with only `receiver0`). A path is listed only once its object is exported, and leaves the list just before the object is removed. |
+| `Controllers` | `ao` | Since minor version 19. The controllers without a receiver, in number order: those of [`ruxone-pads`](#ruxone-pads). Changes are signalled, and a path is listed only while its object is exported. Empty from `ruxone-usd` and `ruxoned`, whose receivers list theirs. |
 | `Features` | `as` | Since minor version 10. What this service offers with the driver it serves, see [Features](#features). Constant while the service has the bus name. |
 | `ControllerWake` | `s` | Since minor version 3. Whether the Guide button of a controller may wake the PC: `on` (default), `off`, or `unsupported` by this driver. Whether the PC then wakes also depends on the host. |
 | `IdlePowerOff` | `u` | Since minor version 13. After how many minutes without use a controller is switched off; `0`: never. 15 by default. Also `0` when the driver cannot do it: see `Features`. [What counts as use](usage.md#idle-controllers) is the same in every driver. With a kernel module it is the time the module uses, also after someone changed its parameter; if the module does not take a chosen time yet, it goes back to that and `ruxoned` keeps trying. |
@@ -123,10 +124,10 @@ Without a bus connection (`--bus none`, or none could be made), `ruxone-usd` kee
 
 | Property | Type | Meaning |
 | --- | --- | --- |
-| `Receiver` | `o` | Its receiver. |
+| `Receiver` | `o` | Its receiver. `/` for a controller that has none. |
 | `Connection` | `s` | Since minor version 17. How it is connected: `receiver`, `cable` or `bluetooth`. Always `receiver` for `ruxone-usd` and `ruxoned`, which is also what to assume without the property. |
-| `Driver` | `s` | Since minor version 17. The driver that runs it: `ruxone-us`, `ruxone` or `ruxone_c`, the same as `Backend`. Reserved for a later service: `xpad`, `xone` and `xpadneo`. |
-| `Features` | `as` | Since minor version 17. What this controller offers, in the words of [Features](#features). `ruxone-usd` and `ruxoned` list the same for every controller: the service's list without `pairing`, `wake`, `idle-power-off` and `firmware-install`, which do not belong to a controller. Without the property, use the service's list. |
+| `Driver` | `s` | Since minor version 17. The driver that runs it: `ruxone-us`, `ruxone` or `ruxone_c`, the same as `Backend`. From `ruxone-pads`: `xpad`; `xone` and `xpadneo` are reserved. |
+| `Features` | `as` | Since minor version 17. What this controller offers, in the words of [Features](#features). `ruxone-usd` and `ruxoned` list the same for every controller: the service's list without `pairing`, `wake`, `idle-power-off` and `firmware-install`, which do not belong to a controller. `ruxone-pads` has a list for each. Without the property, use the service's list. |
 | `State` | `s` | `connecting` (associated, identify and power-on in progress), `authenticating`, `connected` (authenticated, or in use without, see `Authenticated`; the input device exists unless `/dev/uinput` is unavailable; that of an arcade stick or wheel follows once it has answered), `failed` (authentication given up; the controller has to reconnect). Apps show unknown values as "unknown". |
 | `Authenticated` | `b` | Since minor version 14. The controller passed authentication and has a link key; its link is encrypted from its next message on. `false` before `connected`. Also `false` on a `connected` gamepad or wireless headset whose authentication failed three times, and on an instrument that needs none: they are used all the same, but somebody nearby could send input in their name or listen in on the headset, their `Id` is not stable, and a Chatpad or headset on them does not work. It says nothing about who the controller is: see [Security](architecture.md#who-could-attack-what). It can still become `true`. Without the property, take a `connected` controller as authenticated. |
 | `VendorId`, `ProductId` | `q`, `q` | From the controller's announce; `0` until it was seen. |
@@ -237,7 +238,7 @@ Names, tuning with profiles and the Guide light, `TriggerRumble` and `Chatpad` a
 - When a controller connects, the service reads the files again. Settings that another service changed apply from then on, and those of controllers that are connected already are signalled. Changes made while no controller connects are not seen before that, and a kept Guide light is set at the next connection. So if one controller is with two services at once, one of them can show older settings; a method changes what the file has, also the profile that is active there.
 - `ControllerWake` and `IdlePowerOff` are one value each for the whole service. They are read when it starts, and the last change counts.
 
-A service older than that must not run beside another one on the same directory: it writes its files from memory. `ruxone-usd` and `ruxoned` never run at the same time.
+A service older than that must not run beside another one on the same directory: it writes its files from memory. `ruxone-usd` and `ruxoned` never run at the same time; `ruxone-pads` runs beside either of them, so its packages refuse older ones.
 
 A service ignores all settings of a controller that has a key it does not know, and drops them with its next change. So after going back to a service older than minor version 18, the tuning, profiles and Guide light of a controller with a curve strength other than 100 % are gone, and with one older than 19 those of a controller with swapped sticks or a profile button. Set them back to the default first, the tuning in every profile, to keep the rest.
 
@@ -308,6 +309,8 @@ Both driver units start the socket. It needs no `systemctl enable`. If the insta
 
 - On the **session bus** (`ruxone-usd --bus session`, development only) the service does not ask polkit. Anybody on that bus can then switch a Chatpad on, and that is stored in `--state-dir` like every setting: give it a directory of its own.
 
+`ruxone-pads` has files of its own, `data/dbus/org.ruxone.Pads1.conf` and `data/polkit/org.ruxone.pads.policy`, with the actions `org.ruxone.pads.rename`, `org.ruxone.pads.test` and `org.ruxone.pads.tune`. They stand for the same methods and have the same defaults as the ones above.
+
 ## Exit codes
 
 Shared by the daemons and all apps:
@@ -318,7 +321,7 @@ Shared by the daemons and all apps:
 | 1 | Error |
 | 2 | Usage |
 | 3 | `ruxone-usd`: a kernel driver for Xbox controllers (`ruxone`, `ruxone_c`, `xone-dongle`) has every receiver, or without a bus connection any kernel driver has it |
-| 4 | Another service owns `org.ruxone.Manager1` |
+| 4 | Another service owns the bus name |
 | 5 | No driver service on the bus (apps) |
 | 6 | Not authorized (apps) |
 | 7 | No such controller or receiver (apps) |
@@ -368,6 +371,34 @@ The kernel's own input node is never tuned. While `ruxoned` runs it reads that n
 
 On Linux, place `ruxone-tools` beside this checkout and run `python3 scripts/test-kernel-manager.py` with the Cargo dependencies cached, Bash, GNU coreutils, dbus-run-session, busctl and gdbus. It exercises both classes and limited feature sets on a private session bus using a test-only executable.
 
+## `ruxone-pads`
+
+The service for controllers that another driver runs, for now the kernel's own driver `xpad`: Xbox controllers on a USB cable. They get names, tuning, profiles and button maps, without a receiver and without one of our drivers. It runs beside `ruxone-usd` or `ruxoned`, or alone. A fault in it cannot stop them.
+
+The apps show its controllers from the version after 0.2.0; `busctl` can use it too ([example](#example)).
+
+- **Bus name `org.ruxone.Pads1`**, objects `/org/ruxone/Pads1` and `/org/ruxone/Pads1/controller<N>`, with the interfaces of this document. There is no receiver object: `Receivers` is empty, `Controllers` lists the controllers, and their `Receiver` is `/`. Old apps never look at this name.
+- **Methods of a receiver, of the Guide light, battery, headset, wake and power-off** fail with `NotSupported`: `xpad` has no way to do them.
+- **`Features`:** read the list of each controller, not that of the service, which says what is possible at best. A controller whose layout is not known has only `input`, `rumble`, `names` and `serial`.
+
+**A controller without settings stays exactly as its driver made it.** The service opens its input node, but takes nothing. Only when a profile of the controller has a tuning, a rumble strength or a button map, or a button changes the profile, the service
+
+1. checks that no other program holds the node for itself (else it tries again after 30 s),
+2. writes a marker, `/run/ruxone-pads/hide-` and the USB interface, and has the kernel set up the USB device again (it writes the device's own `bConfigurationValue`). The cable's power stays on, but the input devices are new. The rule `72-ruxone-pads-hide.rules` gives them to the service alone, mode `0600`,
+3. offers a tuned copy: one virtual gamepad with the same name, IDs and layout, as `ruxoned` [does](#tuned-gamepads). `InputDevice` is then the copy.
+
+A name does not change the input, so it makes no copy. 10 s after the last such setting is gone, the driver's own gamepad comes back. It also comes back when the copy fails, when the service stops and after a crash (`ruxone-pads --reveal`). If the service cannot start, there is no marker, and the gamepad works untuned. A game that is running sees each change as if the controller had reconnected; many games follow that, some need a restart. The same happens for a moment each time a controller with settings is plugged in. In between it has no gamepad, and at no time two. Permissions alone are not enough for that: Steam, and other programs that watch `/dev/input` instead of listening to udev, keep a gamepad that they have open. On D-Bus the controller stays the same object; `InputDevice` is empty meanwhile.
+
+- **Layouts:** Xbox One and Xbox Series X\|S controllers. The Elite, the Adaptive Controller and Xbox 360 controllers look different under `xpad` and are only listed for now. An unknown layout is never copied. The Xbox 360 wireless receiver is left out.
+- **Profile button:** it works as [described](#changing-the-profile-from-the-controller), but nothing is felt at the change, because `xpad` cannot run the trigger motors.
+- **Rumble strength** is scaled in the copy, because `xpad` has no such setting. `TestRumble` is not scaled.
+- **Id:** from the serial number that the controller gives over USB. A Series S gave the same number there as over the receiver, so name and settings are the same; other models were not checked. A controller without a usable number shares its settings with all others of its model. Then its `Features` lack `serial` although `IdStable` is true, and an app should say so.
+- **Cable and receiver at once:** a controller leaves the receiver when it gets a cable. If it is with both for a time, both services list it, each correctly, with the same `Id`. An app shows it once and prefers the one with `Connection` `cable`. Games can see two gamepads as long as that lasts. Seen with a Series S and the module `ruxone`, also without this service: mostly for a moment, once for 39 s, after the cable was put in 3 s after the controller had joined the receiver.
+- **Files:** `/var/lib/ruxone-us`, the account `ruxone-us` and the access to `/dev/uinput` are those of the other services, but its package brings its own rules and policies. [Installing](install.md#ruxone-pads) has the commands.
+- **Start:** udev starts it when `xpad` gets a USB interface, never for the input node, which comes and goes when it is hidden. Once started it keeps running until it is stopped. When it ends, it gives the gamepads back the same way; that does not start it again (`/run/ruxone-pads/ending`).
+
+Tested in a virtual machine with a [simulated controller](tests-without-controllers.md#wired-controllers), and on 2026-12-31 with one Series S on a cable, `ruxoned` with an Xbox One beside it, and Steam: deadzone, exchanged buttons, replugs and the reset worked. Names and a restart of the computer were tried once, before the USB device was set up again for each change. Steam listed each controller once, except after one replug: the cable was put in 3 s after the controller had joined the receiver, which went on listing it for 39 s. At 30 % a game's rumble was weaker in the first run; in the second run a test effect felt the same as at 100 %, which is not explained. **Every other controller, and the profile button and swapped sticks on a cable, are hardware-unverified.**
+
 ## `ruxone-usd`
 
 - `--bus system` (default), `--bus session` (development) or `--bus none`. If the bus cannot be reached, the daemon logs a warning and drives the receiver without it. If the name is taken, it exits with 4 before touching the receiver.
@@ -388,4 +419,7 @@ busctl call org.ruxone.Manager1 /org/ruxone/Manager1/controller1 org.ruxone.Mana
 busctl call org.ruxone.Manager1 /org/ruxone/Manager1/controller1 org.ruxone.Manager1.Controller SetTuning 'a{sv}' 2 left-inner y 10 rumble y 50
 busctl get-property org.ruxone.Manager1 /org/ruxone/Manager1/controller1 org.ruxone.Manager1.Controller Tuning
 busctl monitor org.ruxone.Manager1
+# A controller on a cable
+busctl get-property org.ruxone.Pads1 /org/ruxone/Pads1 org.ruxone.Manager1 Controllers
+busctl call org.ruxone.Pads1 /org/ruxone/Pads1/controller1 org.ruxone.Manager1.Controller SetTuning 'a{sv}' 1 left-inner y 10
 ```

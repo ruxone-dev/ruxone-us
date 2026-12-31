@@ -6,8 +6,9 @@ AUDIO ?= yes
 AUDIO_PROGRAM ?= target/release/ruxone-us-audio
 
 RUXONED ?= target/release/ruxoned
+PADS ?= target/release/ruxone-pads
 
-.PHONY: build build-ruxoned install install-ruxoned install-firmware-download uninstall uninstall-ruxoned
+.PHONY: build build-ruxoned build-pads install install-ruxoned install-pads install-firmware-download uninstall uninstall-ruxoned uninstall-pads
 build:
 	$(CARGO) build --locked --release -p ruxone-usd $(if $(filter no,$(AUDIO)),,-p ruxone-us-audio)
 
@@ -15,7 +16,12 @@ build:
 build-ruxoned:
 	$(CARGO) build --locked --release -p ruxoned
 
-# What both services need: the account, its access to /dev/uinput, the D-Bus and
+# The service for controllers of other drivers. It stands beside either of the
+# others. Without PipeWire and clang.
+build-pads:
+	$(CARGO) build --locked --release -p ruxone-pads
+
+# What ruxone-usd and ruxoned need: the account, its access to /dev/uinput, the D-Bus and
 # polkit policies and the firmware download. That unit may write to
 # /usr/lib/firmware only, and cannot create it.
 define INSTALL_SHARED
@@ -55,6 +61,20 @@ install-ruxoned:
 	install -Dm644 data/systemd/ruxoned.service "$(DESTDIR)/usr/lib/systemd/system/ruxoned.service"
 	install -Dm644 data/udev/72-ruxoned.rules "$(DESTDIR)/usr/lib/udev/rules.d/72-ruxoned.rules"
 	install -Dm644 data/udev/72-ruxoned-hide.rules "$(DESTDIR)/usr/lib/udev/rules.d/72-ruxoned-hide.rules"
+
+# Shares no file with the others, so that its package can stand beside theirs.
+# The account in ruxone-pads.conf is the same one.
+install-pads:
+	@test -x "$(PADS)" || { echo "Missing $(PADS). Run make build-pads before installing." >&2; exit 1; }
+	install -Dm755 "$(PADS)" "$(DESTDIR)/usr/bin/ruxone-pads"
+	install -Dm755 scripts/service-setup.sh "$(DESTDIR)/usr/lib/ruxone-pads/service-setup"
+	install -Dm644 data/udev/uinput-access.conf "$(DESTDIR)/usr/lib/ruxone-pads/uinput-access.conf"
+	install -Dm644 data/sysusers/ruxone-us.conf "$(DESTDIR)/usr/lib/sysusers.d/ruxone-pads.conf"
+	install -Dm644 data/systemd/ruxone-pads.service "$(DESTDIR)/usr/lib/systemd/system/ruxone-pads.service"
+	install -Dm644 data/udev/72-ruxone-pads.rules "$(DESTDIR)/usr/lib/udev/rules.d/72-ruxone-pads.rules"
+	install -Dm644 data/udev/72-ruxone-pads-hide.rules "$(DESTDIR)/usr/lib/udev/rules.d/72-ruxone-pads-hide.rules"
+	install -Dm644 data/dbus/org.ruxone.Pads1.conf "$(DESTDIR)/usr/share/dbus-1/system.d/org.ruxone.Pads1.conf"
+	install -Dm644 data/polkit/org.ruxone.pads.policy "$(DESTDIR)/usr/share/polkit-1/actions/org.ruxone.pads.policy"
 
 # Downloads the firmware without a question, so only a package whose purpose
 # that is may install it. The helper and the fetcher come with `install` and
@@ -96,3 +116,16 @@ uninstall-ruxoned:
 		"$(DESTDIR)/usr/lib/udev/rules.d/72-ruxoned-hide.rules"
 	test -e "$(DESTDIR)/usr/bin/ruxone-usd" || rm -f -- $(SHARED)
 	rmdir "$(DESTDIR)/usr/lib/ruxone-us" 2>/dev/null || true
+
+# Stop the service first: service-setup remove ruxone-pads.
+uninstall-pads:
+	rm -f -- "$(DESTDIR)/usr/bin/ruxone-pads" \
+		"$(DESTDIR)/usr/lib/ruxone-pads/service-setup" \
+		"$(DESTDIR)/usr/lib/ruxone-pads/uinput-access.conf" \
+		"$(DESTDIR)/usr/lib/sysusers.d/ruxone-pads.conf" \
+		"$(DESTDIR)/usr/lib/systemd/system/ruxone-pads.service" \
+		"$(DESTDIR)/usr/lib/udev/rules.d/72-ruxone-pads.rules" \
+		"$(DESTDIR)/usr/lib/udev/rules.d/72-ruxone-pads-hide.rules" \
+		"$(DESTDIR)/usr/share/dbus-1/system.d/org.ruxone.Pads1.conf" \
+		"$(DESTDIR)/usr/share/polkit-1/actions/org.ruxone.pads.policy"
+	rmdir "$(DESTDIR)/usr/lib/ruxone-pads" 2>/dev/null || true

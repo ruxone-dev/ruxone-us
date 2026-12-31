@@ -342,6 +342,16 @@ impl Settings {
         Ok(())
     }
 
+    /// Whether any profile, active or not, changes input or rumble, or a
+    /// button changes the profile. The Guide light does neither.
+    pub fn shapes_input(&self) -> bool {
+        (self.profile_button.is_some() && self.profiles.len() > 1)
+            || self
+                .profiles
+                .iter()
+                .any(|p| !p.tuning.is_default() || !p.map.is_identity())
+    }
+
     /// Make the next profile active, after the last one the first.
     pub fn select_next(&mut self) -> Result<(), String> {
         if self.profiles.len() < 2 {

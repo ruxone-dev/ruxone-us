@@ -58,6 +58,8 @@ Parsing is bounded everywhere: every length comes from a checked header, oversiz
 | `ruxone-usd` | The daemon (binary). See [The daemon](#the-daemon-ruxone-usd). |
 | `ruxone-ipc` | The D-Bus interface `org.ruxone.Manager1`: types, server, client proxies, kept settings. |
 | `ruxoned` | Experimental: serves the same interface for the kernel modules ruxone and ruxone-c (`crates/kernel-manager`). |
+| `ruxone-pads` | Experimental: serves the same interface under a bus name of its own for controllers of the kernel's driver xpad (`crates/pads`, [details](dbus.md#ruxone-pads)). |
+| `ruxone-sysfs` | What `ruxoned` and `ruxone-pads` read from sysfs and hear from udev. |
 | `ruxone-fixtures` | Test only: the protocol fixtures shared with the kernel modules. |
 | `ruxone-us-audio` | Shows headsets as PipeWire devices (binary, one per user session). |
 
@@ -126,7 +128,7 @@ If startup register reads still report USB overflow after reopening the receiver
 | A program of a logged-in user | [D-Bus methods](dbus.md), a headset's sound socket, the gamepads | polkit for every method that changes something; the service asks again while a sound socket is open | The person at the screen may do nearly everything without a password, as with other input devices |
 | A program of another user or a remote login | The same bus | polkit wants an administrator's password for changes and refuses headset sound | Every local user can read what D-Bus shows: names, IDs, states, battery levels and settings of controllers |
 | Somebody on the network | The firmware download only | HTTPS, a fixed address, a pinned SHA-256; it runs under an account that exists only for the download | The download can fail |
-| Somebody who took over `ruxone-usd` or `ruxoned` | Receivers, virtual input devices, the settings in `/var/lib/ruxone-us` | A service account without root rights, no network, a read-only system, no new privileges, only the system calls that services usually need | Whoever can create a keyboard can type as the logged-in user, so this is as good as that user |
+| Somebody who took over `ruxone-usd`, `ruxoned` or `ruxone-pads` | Receivers, virtual input devices, the settings in `/var/lib/ruxone-us` | A service account without root rights, no network, a read-only system, no new privileges, only the system calls that services usually need | Whoever can create a keyboard can type as the logged-in user, so this is as good as that user |
 
 **What somebody in radio range can still do.** The handshake makes a key for the link; it does not prove who has the other end. Controllers present a certificate, but the driver does not check it, as xone does not, and there is no list of allowed controllers. So with radio equipment and knowledge of the protocol, somebody nearby can:
 

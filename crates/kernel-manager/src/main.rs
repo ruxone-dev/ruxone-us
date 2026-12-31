@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Manager1 for either kernel driver. Never opens a USB node. Input goes
 //! through a tuned copy of each kernel gamepad ([`input`]).
-mod events;
 mod input;
 mod surface;
 
@@ -23,6 +22,7 @@ use ruxone_ipc::{
 };
 use ruxone_session::control::PREVIEW_GAP;
 use ruxone_session::identity::{ControllerId, IdentityKey};
+use ruxone_sysfs::events;
 use surface::{Device, Module, Node, read};
 
 /// How soon a changed setting applies.

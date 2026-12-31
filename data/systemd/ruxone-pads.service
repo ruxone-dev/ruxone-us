@@ -1,0 +1,53 @@
+[Unit]
+Description=Settings for controllers of other drivers (ruxone-pads)
+After=dbus.service modprobe@uinput.service
+# Tuning needs /dev/uinput. Without it the service still runs.
+Wants=modprobe@uinput.service
+
+[Service]
+Type=exec
+# The account and directory of ruxone-us.service and ruxoned.service: a
+# controller keeps its ID, name and settings on the cable. No root rights:
+# 72-ruxone-pads.rules and 72-ruxone-pads-hide.rules give this account the
+# gamepads and /dev/uinput.
+User=ruxone-us
+Group=ruxone-us
+StateDirectory=ruxone-us
+StateDirectoryMode=0700
+RuntimeDirectory=ruxone-pads
+UMask=0077
+ExecStart=/usr/bin/ruxone-pads
+# Also after a crash: the drivers' gamepads are public again. For a gamepad that
+# just connected, udev must have given the account its uevent file first.
+ExecStopPost=-/usr/bin/udevadm settle --timeout=10
+ExecStopPost=/usr/bin/ruxone-pads --reveal
+# They connect again for that, which must not start the service (ruxone-pads.rules).
+ExecStopPost=-/usr/bin/udevadm settle --timeout=10
+Restart=on-failure
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# Not ProtectKernelTunables=: it makes /sys read-only.
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+DevicePolicy=closed
+# /dev/uinput by its fixed number: by name, one that appears after the start of
+# the service would stay closed to it.
+DeviceAllow=/dev/char/10:223 rw
+DeviceAllow=char-input rw
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

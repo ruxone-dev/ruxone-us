@@ -552,6 +552,7 @@ fn snapshot(base: &ReceiverInfo, status: &Status) -> Snapshot {
                     .as_ref()
                     .map(|p| p.display().to_string())
                     .unwrap_or_default(),
+                origin: None,
             })
             .collect(),
         headsets: status

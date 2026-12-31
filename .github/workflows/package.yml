@@ -59,6 +59,7 @@ jobs:
           - {name: arch, recipe: arch, image: "library/archlinux:base-devel"}
           - {name: arch-git, recipe: arch-git, image: "library/archlinux:base-devel"}
           - {name: arch-ruxoned, recipe: arch-ruxoned, image: "library/archlinux:base-devel"}
+          - {name: arch-pads, recipe: arch-pads, image: "library/archlinux:base-devel"}
           - {name: fedora-45, recipe: rpm, image: "library/fedora:45"}
           - {name: opensuse-tumbleweed, recipe: rpm, image: "opensuse/tumbleweed:latest"}
           - {name: debian-testing, recipe: deb, image: "library/debian:testing"}

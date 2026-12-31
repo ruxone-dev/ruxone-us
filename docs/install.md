@@ -71,6 +71,20 @@ sudo /usr/lib/ruxone-us/service-setup install ruxoned
 
 Keep this checkout: building ruxone-apps needs it beside its own. [`ruxoned`](dbus.md#ruxoned) says how the service works and how to remove it.
 
+## ruxone-pads
+
+This service gives Xbox controllers on a USB cable names, tuning, profiles and button maps. The kernel's own driver `xpad` goes on running them, and a controller without settings stays as it is. It is experimental, was tried with one Series S only, and needs ruxone-apps newer than 0.2.0, or none. It can stand beside `ruxone-us` or `ruxoned`; those must not be older. To build it, get the [build tools](testing.md#build-tools), then:
+
+```sh
+git clone https://github.com/ruxone-dev/ruxone-us
+cd ruxone-us
+make build-pads
+sudo make install-pads
+sudo /usr/lib/ruxone-pads/service-setup install ruxone-pads
+```
+
+To remove it, run `sudo /usr/lib/ruxone-pads/service-setup remove ruxone-pads`, then `sudo make uninstall-pads` and `sudo systemctl daemon-reload`. [`ruxone-pads`](dbus.md#ruxone-pads) says how it works.
+
 ## Uninstall
 
 Run the uninstaller from the same checkout as your regular user. It uses `sudo` like the installer.
@@ -79,13 +93,13 @@ Run the uninstaller from the same checkout as your regular user. It uses `sudo` 
 ./scripts/uninstall.sh
 ```
 
-It stops the service and the headset sound of your session (other sessions stop theirs at the next login), takes the account's access to `/dev/uhid` back, removes the installed paths above (`make uninstall`; the firmware download, D-Bus, polkit and account files stay while `/usr/bin/ruxoned` is installed, which uses them too), reloads systemd, D-Bus and udev, gives a plugged-in receiver back to root so the distribution's own device rules apply again, and takes the account's access to `/dev/uinput` back (not while `ruxoned` is installed, which needs it). `uinput` and `uhid` stay loaded until the next boot.
+It stops the service and the headset sound of your session (other sessions stop theirs at the next login), takes the account's access to `/dev/uhid` back, removes the installed paths above (`make uninstall`; the firmware download, D-Bus, polkit and account files stay while `/usr/bin/ruxoned` is installed, which uses them too), reloads systemd, D-Bus and udev, gives a plugged-in receiver back to root so the distribution's own device rules apply again, and takes the account's access to `/dev/uinput` back (not while `ruxoned` or `ruxone-pads` is installed, which need it). `uinput` and `uhid` stay loaded until the next boot.
 
 By default it keeps the controller state (`/var/lib/ruxone-us`: controller ID key, names, tuning, profiles and the wake setting), `/etc/ruxone-us`, the `ruxone-us` account and the firmware, so a later install picks up where you left off.
 
 | Option | Also removes |
 | --- | --- |
-| `--purge` | `/var/lib/ruxone-us`, `/etc/ruxone-us` and the `ruxone-us` account and group. While `ruxoned`, the service of the kernel drivers, is installed, only `/etc/ruxone-us` goes: it uses the rest too |
+| `--purge` | `/var/lib/ruxone-us`, `/etc/ruxone-us` and the `ruxone-us` account and group. While `ruxoned` or `ruxone-pads` is installed, only `/etc/ruxone-us` goes: they use the rest too |
 | `--firmware` | `/usr/lib/firmware/xone_dongle_*.bin`, unless an xone, ruxone or ruxone-c kernel module is installed or loaded (they use the same files) or a package owns the file |
 | `--dry-run` | Nothing: prints the commands that would change the system |
 

@@ -3,8 +3,10 @@
 //! is untuned; a [`Mirror`] takes it over (`EVIOCGRAB`) and shows a uinput
 //! device with the same identity and layout in its place, whose input went
 //! through the controller's tuning and button map. Force feedback goes the
-//! other way unchanged: effects, playback and gain reach the kernel's
-//! device, which owns the motors and the strength setting.
+//! other way: effects, playback and gain reach the kernel's device, which
+//! owns the motors. The rumble strength is the setting of our own kernel
+//! modules; for other drivers the copy scales the effects
+//! ([`Mirror::start_scaling`]).
 //!
 //! One thread per gamepad does both directions and blocks while nothing
 //! happens. It ends when the kernel's device goes away.
@@ -21,17 +23,17 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ruxone_controller::{
-    AbsAxis, DeviceId, EV_ABS, EV_FF, EV_KEY, EV_SYN, FF_GAIN, Gamepad, InputChange, Profile,
-    RawSticks, SYN_REPORT,
+    AbsAxis, DeviceId, EV_ABS, EV_FF, EV_KEY, EV_SYN, FF_GAIN, FF_PERIODIC, FF_RUMBLE, Gamepad,
+    InputChange, Profile, RawSticks, SYN_REPORT,
 };
 
 use crate::guide::GuideTimer;
 use crate::layout::Registration;
 use crate::{
     EV_UINPUT, EVIOCGID, EVIOCRMFF, EVIOCSFF, READ, UI_BEGIN_FF_ERASE, UI_BEGIN_FF_UPLOAD,
-    UI_END_FF_ERASE, UI_END_FF_UPLOAD, UI_FF_ERASE, UI_FF_UPLOAD, Uinput, WRITE, device_name,
-    event_bytes, eviocgabs, eviocgbit, input_event, ioc, ioctl_int, ioctl_ptr, read_event,
-    wake_pipe,
+    UI_END_FF_ERASE, UI_END_FF_UPLOAD, UI_FF_ERASE, UI_FF_UPLOAD, Uinput, WORDS, WRITE,
+    device_name, event_bytes, eviocgabs, eviocgbit, input_event, ioc, ioctl_int, ioctl_ptr,
+    read_event, wake_pipe,
 };
 
 const SYN_DROPPED: u16 = 3;
@@ -148,6 +150,93 @@ impl Source {
     fn write(&self, code: u16, value: i32) -> io::Result<()> {
         (&self.file).write_all(event_bytes(&input_event(EV_FF, code, value)))
     }
+
+    /// Sticks and triggers as they are now; `None` for a layout that is not
+    /// known. Others go on getting the input.
+    pub fn raw_sticks(&self) -> io::Result<Option<RawSticks>> {
+        let Some(mut pad) = self.layout.gamepad() else {
+            return Ok(None);
+        };
+        let _ = pad.events(&self.state()?);
+        Ok(pad.raw_sticks())
+    }
+
+    /// Whether no other program holds the device for itself.
+    pub fn check_free(&self) -> io::Result<()> {
+        ioctl_int(&self.file, EVIOCGRAB, 1)?;
+        ioctl_int(&self.file, EVIOCGRAB, 0)
+    }
+
+    /// Run both motors for `length_ms`. It stops when this source is dropped.
+    pub fn rumble(&self, strong: u16, weak: u16, length_ms: u16) -> io::Result<()> {
+        self.play_test(strong, weak, length_ms).map(drop)
+    }
+
+    /// The same; returns the effect's id, to be erased after it.
+    fn play_test(&self, strong: u16, weak: u16, length_ms: u16) -> io::Result<i16> {
+        // SAFETY: plain C struct; all-zero is a valid value.
+        let mut effect: libc::ff_effect = unsafe { std::mem::zeroed() };
+        effect.type_ = FF_RUMBLE;
+        effect.id = -1;
+        effect.replay.length = length_ms;
+        set_word(&mut effect, 0, strong);
+        set_word(&mut effect, 1, weak);
+        ioctl_ptr(&self.file, EVIOCSFF, &mut effect)?;
+        self.write(effect.id as u16, 1)?;
+        Ok(effect.id)
+    }
+}
+
+/// The `n`th 16-bit field of an effect's type-specific part, which holds
+/// native-endian values at fixed offsets.
+fn word(effect: &libc::ff_effect, n: usize) -> u16 {
+    let bytes = effect.u[n / WORDS].to_ne_bytes();
+    u16::from_ne_bytes([bytes[n % WORDS * 2], bytes[n % WORDS * 2 + 1]])
+}
+
+fn set_word(effect: &mut libc::ff_effect, n: usize, value: u16) {
+    let mut bytes = effect.u[n / WORDS].to_ne_bytes();
+    bytes[n % WORDS * 2..][..2].copy_from_slice(&value.to_ne_bytes());
+    effect.u[n / WORDS] = libc::c_ulong::from_ne_bytes(bytes);
+}
+
+/// `effect` at `strength` percent. As with our own drivers, a motor that is
+/// asked to run still runs, unless the strength is 0: xpad gives an Xbox One
+/// controller a 512th of the level, so nothing falls below that by scaling.
+fn scaled(mut effect: libc::ff_effect, strength: u8) -> libc::ff_effect {
+    const FAINTEST: u32 = 512;
+    let level = |value: u16, faintest: u32| {
+        let value = u32::from(value);
+        let least = if strength == 0 {
+            0
+        } else {
+            value.min(faintest)
+        };
+        let scaled = (value * u32::from(strength.min(100))).div_ceil(100);
+        scaled.max(least) as u16
+    };
+    match effect.type_ {
+        FF_RUMBLE => {
+            for n in [0, 1] {
+                let new = level(word(&effect, n), FAINTEST);
+                set_word(&mut effect, n, new);
+            }
+        }
+        FF_PERIODIC => {
+            // The magnitude has a sign and half the range; the two envelope
+            // levels are of its kind.
+            let magnitude = word(&effect, 2).cast_signed();
+            let new = level(magnitude.unsigned_abs(), FAINTEST / 2).min(i16::MAX as u16);
+            let new = new.cast_signed() * magnitude.signum();
+            set_word(&mut effect, 2, new.cast_unsigned());
+            for n in [6, 8] {
+                let new = level(word(&effect, n), 0);
+                set_word(&mut effect, n, new);
+            }
+        }
+        _ => {}
+    }
+    effect
 }
 
 fn absinfo(file: &File, code: u16) -> io::Result<libc::input_absinfo> {
@@ -271,6 +360,8 @@ impl Shaper {
 struct Shared {
     /// Settings to use, not taken by the thread yet.
     next: Option<Profile>,
+    /// A test rumble to play: strong, weak and milliseconds.
+    test: Option<(u16, u16, u16)>,
     raw: Option<RawSticks>,
     /// The controller asked for its next profile.
     profile_wanted: bool,
@@ -297,6 +388,16 @@ impl Mirror {
     /// program holds is refused before any copy appears. On an error the
     /// source stays as it was: closing it gives it back.
     pub fn start(source: Source) -> io::Result<Self> {
+        Self::start_with(source, None)
+    }
+
+    /// The same for a driver without a rumble strength of its own: the copy
+    /// scales the effects of games by that setting.
+    pub fn start_scaling(source: Source) -> io::Result<Self> {
+        Self::start_with(source, Some(100))
+    }
+
+    fn start_with(source: Source, strength: Option<u8>) -> io::Result<Self> {
         ioctl_int(&source.file, EVIOCGRAB, 1)?;
         let device = Uinput::register(source.id, &source.layout, source.effects)?;
         let event_node = device.event_node();
@@ -309,6 +410,8 @@ impl Mirror {
             source,
             device,
             effects: HashMap::new(),
+            strength,
+            test: None,
             shared: Arc::clone(&shared),
         };
         let (flag, wake_end) = (Arc::clone(&stop), Arc::clone(&wake_read));
@@ -333,6 +436,12 @@ impl Mirror {
     /// Use these settings from now on, also on input held still.
     pub fn apply(&self, profile: Profile) {
         lock(&self.shared).next = Some(profile);
+        self.wake();
+    }
+
+    /// Run both motors for `length_ms`, not scaled, beside what a game plays.
+    pub fn rumble(&self, strong: u16, weak: u16, length_ms: u16) {
+        lock(&self.shared).test = Some((strong, weak, length_ms));
         self.wake();
     }
 
@@ -380,12 +489,25 @@ impl Drop for Mirror {
     }
 }
 
+/// An effect of the copy, as the source has it.
+#[derive(Clone, Copy)]
+struct Loaded {
+    id: i16,
+    /// As the game gave it, and the strength the source got it with; only
+    /// where the copy scales.
+    unscaled: Option<(libc::ff_effect, u8)>,
+}
+
 struct Worker {
     shaper: Shaper,
     source: Source,
     device: Uinput,
-    /// Effect ids of the copy to those of the source.
-    effects: HashMap<i16, i16>,
+    /// By the id the copy has for them.
+    effects: HashMap<i16, Loaded>,
+    /// The rumble strength in percent, where the copy scales.
+    strength: Option<u8>,
+    /// The last test rumble, and when it is over.
+    test: Option<(i16, Instant)>,
     shared: Arc<Mutex<Shared>>,
 }
 
@@ -422,8 +544,22 @@ impl Worker {
             if fds[2].revents != 0 {
                 let _ = (&*wake).read(&mut [0; 64]);
             }
-            let next = lock(&self.shared).next.take();
+            let (next, test) = {
+                let mut shared = lock(&self.shared);
+                (shared.next.take(), shared.test.take())
+            };
+            if let Some((strong, weak, length_ms)) = test {
+                // One that does not work must not end the copy.
+                self.end_test(true);
+                if let Ok(id) = self.source.play_test(strong, weak, length_ms) {
+                    let over = Instant::now() + Duration::from_millis(length_ms.into());
+                    self.test = Some((id, over));
+                }
+            }
             if let Some(profile) = next {
+                if let Some(strength) = &mut self.strength {
+                    *strength = profile.tuning.rumble;
+                }
                 let changes = self.shaper.apply(profile);
                 self.device.emit(&changes)?;
             }
@@ -486,10 +622,7 @@ impl Worker {
                 (EV_UINPUT, UI_FF_UPLOAD) => self.upload(event.value),
                 (EV_UINPUT, UI_FF_ERASE) => self.erase(event.value),
                 (EV_FF, FF_GAIN) => self.source.write(FF_GAIN, event.value),
-                (EV_FF, id) => match i16::try_from(id).ok().and_then(|id| self.effects.get(&id)) {
-                    Some(&id) => self.source.write(id as u16, event.value),
-                    None => Ok(()),
-                },
+                (EV_FF, id) => self.play(id, event.value),
                 _ => Ok(()),
             };
             if let Err(e) = result
@@ -500,20 +633,59 @@ impl Worker {
         }
     }
 
+    /// Free the place of the last test rumble if it is over, or `now`.
+    fn end_test(&mut self, now: bool) {
+        if let Some((id, _)) = self
+            .test
+            .take_if(|(_, over)| now || Instant::now() >= *over)
+        {
+            let _ = ioctl_int(&self.source.file, EVIOCRMFF, id.into());
+        }
+    }
+
+    fn play(&mut self, id: u16, count: i32) -> io::Result<()> {
+        let Some(loaded) = i16::try_from(id)
+            .ok()
+            .and_then(|id| self.effects.get_mut(&id))
+        else {
+            return Ok(());
+        };
+        // The strength may be another one since the game gave the effect.
+        if count > 0
+            && let (Some(strength), Some((effect, last))) = (self.strength, &mut loaded.unscaled)
+            && *last != strength
+        {
+            let mut new = scaled(*effect, strength);
+            new.id = loaded.id;
+            ioctl_ptr(&self.source.file, EVIOCSFF, &mut new)?;
+            *last = strength;
+        }
+        self.source.write(loaded.id as u16, count)
+    }
+
     fn upload(&mut self, request: i32) -> io::Result<()> {
+        self.end_test(false);
         // SAFETY: plain C struct; all-zero is a valid value.
         let mut upload: libc::uinput_ff_upload = unsafe { std::mem::zeroed() };
         upload.request_id = request as u32;
         let device = &self.device.shared.file;
         ioctl_ptr(device, UI_BEGIN_FF_UPLOAD, &mut upload)?;
         let id = upload.effect.id;
-        let mut effect = upload.effect;
+        let mut effect = match self.strength {
+            Some(strength) => scaled(upload.effect, strength),
+            None => upload.effect,
+        };
         // A new effect gets an id of the source; a known one is replaced.
-        effect.id = self.effects.get(&id).copied().unwrap_or(-1);
+        effect.id = self.effects.get(&id).map_or(-1, |loaded| loaded.id);
         let result = ioctl_ptr(&self.source.file, EVIOCSFF, &mut effect);
         upload.retval = match &result {
             Ok(_) => {
-                self.effects.insert(id, effect.id);
+                let unscaled = self.strength.map(|strength| (upload.effect, strength));
+                let loaded = Loaded {
+                    id: effect.id,
+                    unscaled,
+                };
+                self.effects.insert(id, loaded);
                 0
             }
             Err(e) => -e.raw_os_error().unwrap_or(libc::EIO),
@@ -534,7 +706,7 @@ impl Worker {
             .ok()
             .and_then(|id| self.effects.remove(&id));
         let result = match known {
-            Some(id) => ioctl_int(&self.source.file, EVIOCRMFF, id.into()),
+            Some(loaded) => ioctl_int(&self.source.file, EVIOCRMFF, loaded.id.into()),
             None => Ok(()),
         };
         // Gone from the copy either way.
@@ -694,6 +866,52 @@ mod tests {
         assert!(shaper.apply(profile()).is_empty());
     }
 
+    fn effect(kind: u16, words: &[(usize, u16)]) -> libc::ff_effect {
+        // SAFETY: plain C struct; all-zero is a valid value.
+        let mut effect: libc::ff_effect = unsafe { std::mem::zeroed() };
+        effect.type_ = kind;
+        for &(n, value) in words {
+            set_word(&mut effect, n, value);
+        }
+        effect
+    }
+
+    #[test]
+    fn effects_are_scaled_but_never_silenced() {
+        let rumble = effect(FF_RUMBLE, &[(0, 0xffff), (1, 1000)]);
+        let at = |strength| {
+            let e = scaled(rumble, strength);
+            (word(&e, 0), word(&e, 1))
+        };
+        assert_eq!(at(100), (0xffff, 1000));
+        assert_eq!(at(50), (0x8000, 512));
+        assert_eq!(at(1), (656, 512));
+        assert_eq!(at(0), (0, 0));
+        // What xpad would not pass on anyway stays as it was.
+        let faint = scaled(effect(FF_RUMBLE, &[(0, 0), (1, 100)]), 10);
+        assert_eq!((word(&faint, 0), word(&faint, 1)), (0, 100));
+
+        let words = [
+            (0, FF_SINE),
+            (1, 100),
+            (2, (-20000i16).cast_unsigned()),
+            (3, 7),
+            (5, 30),
+            (6, 1000),
+            (7, 40),
+            (8, 0),
+        ];
+        let half = scaled(effect(FF_PERIODIC, &words), 50);
+        assert_eq!(word(&half, 2).cast_signed(), -10000);
+        assert_eq!(
+            [0, 1, 3, 5, 6, 7, 8].map(|n| word(&half, n)),
+            [FF_SINE, 100, 7, 30, 500, 40, 0]
+        );
+        // The lowest value has no positive counterpart.
+        let lowest = scaled(effect(FF_PERIODIC, &[(2, 0x8000)]), 100);
+        assert_eq!(word(&lowest, 2).cast_signed(), -i16::MAX);
+    }
+
     fn next(file: &File) -> Option<(u16, u16, i32)> {
         let end = Instant::now() + Duration::from_secs(1);
         while Instant::now() < end {
@@ -787,5 +1005,57 @@ mod tests {
         std::thread::sleep(Duration::from_millis(200));
         assert!(mirror.finished());
         mirror.close().unwrap();
+    }
+
+    /// The copy for a driver without a strength setting.
+    #[test]
+    #[ignore = "creates input devices: root in a test VM only"]
+    fn scales_rumble_through_the_kernel() {
+        let id = DeviceId {
+            vendor: 0x045e,
+            product: 0x02ea,
+            version: 0x0408,
+        };
+        let mut source = Uinput::create_serviced(id, &Gamepad::new(Features::default())).unwrap();
+        let node = source.event_node().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let own = Source::open(&node).unwrap();
+        own.check_free().unwrap();
+        source.emit(&[abs(ABS_X, 1234)]).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(own.raw_sticks().unwrap().unwrap().left_x, 1234);
+
+        let mirror = Mirror::start_scaling(Source::open(&node).unwrap()).unwrap();
+        assert_eq!(
+            own.check_free().unwrap_err().raw_os_error(),
+            Some(libc::EBUSY)
+        );
+        let mut profile = Profile::default();
+        profile.tuning.rumble = 50;
+        mirror.apply(profile);
+        let game = Source::open(mirror.event_node().unwrap()).unwrap();
+        let mut effect = effect(FF_RUMBLE, &[(0, 0xffff), (1, 0x8000)]);
+        effect.id = -1;
+        effect.replay.length = 300;
+        std::thread::sleep(Duration::from_millis(100));
+        ioctl_ptr(&game.file, EVIOCSFF, &mut effect).unwrap();
+        game.write(effect.id as u16, 1).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        let notes = source.service_ff().unwrap().1.join("\n");
+        assert!(notes.contains("strong 0x8000 weak 0x4000"), "{notes}");
+        // Played again with another strength, without a new upload.
+        profile.tuning.rumble = 25;
+        mirror.apply(profile);
+        std::thread::sleep(Duration::from_millis(100));
+        game.write(effect.id as u16, 1).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        let notes = source.service_ff().unwrap().1.join("\n");
+        assert!(notes.contains("strong 0x4000 weak 0x2000"), "{notes}");
+        // The test rumble is not scaled.
+        mirror.rumble(0x8000, 0x8000, 200);
+        std::thread::sleep(Duration::from_millis(100));
+        let notes = source.service_ff().unwrap().1.join("\n");
+        assert!(notes.contains("strong 0x8000 weak 0x8000"), "{notes}");
+        assert!(notes.contains("count 1"), "{notes}");
     }
 }

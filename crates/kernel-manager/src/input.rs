@@ -20,38 +20,15 @@ use crate::surface::{CLASSES, Node, gamepad_nodes};
 const MARKERS: &str = "/run/ruxoned";
 /// How long a public node may take to be hidden before it is copied anyway.
 const HIDE_WAIT: Duration = Duration::from_secs(2);
-/// How long udev may take to give a new node's `uevent` file to this service.
-const UDEV_WAIT: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(1);
 
 fn marker(class: &str) -> PathBuf {
     Path::new(MARKERS).join(format!("hide-{class}"))
 }
 
-/// Have udev announce the gamepads of `class` with these actions. Running
-/// games follow "add" and "remove" only (SDL ignores "change").
+/// Have udev announce the gamepads of `class` with these actions.
 fn announce(sys: &Path, class: &str, actions: &[&str]) {
-    for node in gamepad_nodes(sys, class) {
-        let file = node.join("uevent");
-        for action in actions {
-            let start = Instant::now();
-            // Without root, udev may still be about to give the file to us.
-            let result = loop {
-                match fs::write(&file, action) {
-                    Err(e)
-                        if e.kind() == io::ErrorKind::PermissionDenied
-                            && start.elapsed() < UDEV_WAIT =>
-                    {
-                        std::thread::sleep(Duration::from_millis(20));
-                    }
-                    result => break result,
-                }
-            };
-            if let Err(e) = result {
-                eprintln!("cannot ask udev to update a kernel input node: {e}");
-            }
-        }
-    }
+    ruxone_sysfs::announce(&gamepad_nodes(sys, class), actions);
 }
 
 /// Hide the gamepads of `class`, now and when they connect.
