@@ -73,7 +73,11 @@ Keep this checkout: building ruxone-apps needs it beside its own. [`ruxoned`](db
 
 ## ruxone-pads
 
-This service gives Xbox controllers on a USB cable names, tuning, profiles and button maps. The kernel's own driver `xpad` goes on running them, and a controller without settings stays as it is. It is experimental, was tried with one Series S only, and needs ruxone-apps newer than 0.2.0, or none. It can stand beside `ruxone-us` or `ruxoned`; those must not be older. To build it, get the [build tools](testing.md#build-tools), then:
+This service gives Xbox controllers on a USB cable names, tuning, profiles and button maps. The kernel's own driver `xpad` goes on running them, and a controller without settings stays as it is. It is experimental, was tried with one Series S only, and needs ruxone-apps 0.3.0 or newer, or none. It can stand beside `ruxone-us` or `ruxoned`; those must not be older. Releases have a package of it from 0.4.0 on. Give your package manager the new files of `ruxone-pads`, of `ruxone-us` or `ruxoned`, and of the apps in one command: with older ones installed, pacman and dnf refuse `ruxone-pads` alone, and apt offers to remove the older package.
+
+A Series S on a cable switched itself off when the PC went to sleep and stayed off after waking, also without this service. Pull the cable and plug it in again.
+
+To build the service from source, get the [build tools](testing.md#build-tools), then:
 
 ```sh
 git clone https://github.com/ruxone-dev/ruxone-us

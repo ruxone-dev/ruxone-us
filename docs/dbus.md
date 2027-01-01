@@ -223,7 +223,7 @@ Since minor version 19. With `ProfileButton` set and at least two profiles, hold
 Games and Steam act on Guide themselves, so the service holds Guide back until it is clear what it is for:
 
 - With the profile button, games see neither of the two.
-- With any other button, or held for half a second, games get Guide from then on, before that button. The profile button still works, but games have seen Guide.
+- With any other button, or held for half a second, games get Guide from then on, before that button. Triggers and sticks do not count as buttons here: pulled or moved within that half second, they reach games before Guide does, so a combination such as Steam's screenshot with the right trigger can be missed. One miss on a cable, on 2027-01-01, with Guide held for longer, is not explained. The profile button still works, but games have seen Guide.
 - Pressed and let go alone, games get it when it is let go, as a press of about 50 ms.
 - With the profile button pressed up to 100 ms before Guide, as happens when both are pressed together, the profile changes and games do not see Guide. They have seen the profile button by then, and it is let go for them.
 - With the profile button held for longer before Guide, games get both as usual.
@@ -375,7 +375,7 @@ On Linux, place `ruxone-tools` beside this checkout and run `python3 scripts/tes
 
 The service for controllers that another driver runs, for now the kernel's own driver `xpad`: Xbox controllers on a USB cable. They get names, tuning, profiles and button maps, without a receiver and without one of our drivers. It runs beside `ruxone-usd` or `ruxoned`, or alone. A fault in it cannot stop them.
 
-The apps show its controllers from the version after 0.2.0; `busctl` can use it too ([example](#example)).
+The apps show its controllers from 0.3.0 on; `busctl` can use it too ([example](#example)).
 
 - **Bus name `org.ruxone.Pads1`**, objects `/org/ruxone/Pads1` and `/org/ruxone/Pads1/controller<N>`, with the interfaces of this document. There is no receiver object: `Receivers` is empty, `Controllers` lists the controllers, and their `Receiver` is `/`. Old apps never look at this name.
 - **Methods of a receiver, of the Guide light, battery, headset, wake and power-off** fail with `NotSupported`: `xpad` has no way to do them.
@@ -397,7 +397,7 @@ A name does not change the input, so it makes no copy. 10 s after the last such 
 - **Files:** `/var/lib/ruxone-us`, the account `ruxone-us` and the access to `/dev/uinput` are those of the other services, but its package brings its own rules and policies. [Installing](install.md#ruxone-pads) has the commands.
 - **Start:** udev starts it when `xpad` gets a USB interface, never for the input node, which comes and goes when it is hidden. Once started it keeps running until it is stopped. When it ends, it gives the gamepads back the same way; that does not start it again (`/run/ruxone-pads/ending`).
 
-Tested in a virtual machine with a [simulated controller](tests-without-controllers.md#wired-controllers), and on 2026-12-31 with one Series S on a cable, `ruxoned` with an Xbox One beside it, and Steam: deadzone, exchanged buttons, replugs and the reset worked. Names and a restart of the computer were tried once, before the USB device was set up again for each change. Steam listed each controller once, except after one replug: the cable was put in 3 s after the controller had joined the receiver, which went on listing it for 39 s. At 30 % a game's rumble was weaker in the first run; in the second run a test effect felt the same as at 100 %, which is not explained. **Every other controller, and the profile button and swapped sticks on a cable, are hardware-unverified.**
+Tested in a virtual machine with a [simulated controller](tests-without-controllers.md#wired-controllers), and on 2026-12-31 with one Series S on a cable, `ruxoned` with an Xbox One beside it, and Steam: deadzone, exchanged buttons, replugs and the reset worked. Names and a restart of the computer were tried once, before the USB device was set up again for each change. Steam listed each controller once, except after one replug: the cable was put in 3 s after the controller had joined the receiver, which went on listing it for 39 s. At 30 % a game's rumble was weaker in the first run; in the second run a test effect felt the same as at 100 %, which is not explained. On 2027-01-01, with the release version: at 10 % the test effect was weaker, swapped sticks worked, and so did the profile button, with Guide and View one after the other and at the same moment, and in a game with Steam. **When the computer slept, the Series S switched off and stayed off after waking, also without this service.** After a replug it worked on the cable again. With its Xbox button alone it came back over the receiver, with the cable still in. **Every other controller is hardware-unverified.**
 
 ## `ruxone-usd`
 
