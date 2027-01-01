@@ -16,7 +16,7 @@
 %{!?dist:%global dist .opensuse}
 %endif
 Name:           ruxone-us
-Version:        0.3.0
+Version:        0.4.0
 Release:        1%{?dist}
 Summary:        Userspace driver for the Xbox Wireless Adapter
 License:        GPL-2.0-or-later
@@ -445,5 +445,5 @@ fi
 %endif
 
 %changelog
-* Wed Dec 30 2026 ruxone-us maintainers <ruxone.dev@gmail.com> - 0.3.0-1
+* Fri Jan 01 2027 ruxone-us maintainers <ruxone.dev@gmail.com> - 0.4.0-1
 - See CHANGELOG.md in the source archive.

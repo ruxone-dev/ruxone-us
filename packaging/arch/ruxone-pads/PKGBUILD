@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Maintainer: ruxone-us maintainers <ruxone.dev@gmail.com>
 pkgname=ruxone-pads
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
 pkgdesc='Tuning, profiles and button maps for Xbox controllers on a USB cable'
 url=https://github.com/ruxone-dev/ruxone-us

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 (2027-01-01)
+
+Restart the PC or the service after the upgrade: until then the old version runs. `ruxone-pads`, for controllers on a USB cable, is a new package that you install beside `ruxone-us` or `ruxoned`; whichever of the two you have must be 0.4.0, and the apps 0.3.0. Before you go back to an older version, switch off swapped sticks in every profile and the profile button of each controller, or the older version drops the tuning, profiles and Guide light of that controller. Tried on one Arch Linux PC with the slim receiver, a Series S and an Xbox One. What is marked hardware-unverified was tried with simulated devices only.
+
+### Features
+
+- Tune controllers on a USB cable: deadzones and the button map were tried with one Series S, the rumble strength with mixed results, swapped sticks and the profile button on a cable are hardware-unverified [5d802c8]
+- Packages of ruxone-pads [a7b5e52]
+- Swap the two sticks of a controller (tested on a Series S, with ruxone-us) [ead57ad]
+- Change the profile with Guide and a button of the controller (tested on a Series S, with ruxone-us and ruxone, also with Steam; both buttons at the same moment with ruxone only) [faa2f7d]
+
+<!-- commits up to a3dd3a56f0f25ba06ac55e59657c951d12fa8e34 -->
+
 ## 0.3.0 (2026-12-30)
 
 Restart the PC or the service after the upgrade: until then the old version runs. Before you go back to an older version, set the curve strength to 100 % in every profile of each controller, or the older version drops the tuning, profiles and Guide light of that controller. The strength of a curve was tried with ruxone-us only, not through `ruxoned`. Tried on one Arch Linux PC with the slim receiver, a Series S and an Xbox One. What is marked hardware-unverified was tried with simulated devices only.
