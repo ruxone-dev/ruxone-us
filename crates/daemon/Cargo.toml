@@ -1,7 +1,7 @@
 [package]
 name = "ruxone-usd"
 description = "ruxone-us daemon: drives an Xbox Wireless receiver and creates one gamepad per controller"
-version = "0.3.0"
+version = "0.4.0"
 edition.workspace = true
 license.workspace = true
 

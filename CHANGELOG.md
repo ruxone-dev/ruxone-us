@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 (2027-01-01)
+
+Restart the PC or the service after the upgrade: until then the old version runs. `ruxone-pads`, for controllers on a USB cable, is a new package that you install beside `ruxone-us` or `ruxoned`; whichever of the two you have must be 0.4.0, and the apps 0.3.0. Before you go back to an older version, switch off swapped sticks in every profile and the profile button of each controller, or the older version drops the tuning, profiles and Guide light of that controller. A Series S on a cable switches itself off when the PC sleeps and stays off when it wakes, without `ruxone-pads` too. Press its Xbox button: in our test it came back that way, over the receiver. If that does not help, or to use it on the cable again, pull the cable and plug it in again. With a profile button set, Steam's combinations of Guide with a trigger or a stick can be missed: games get Guide only once it was held for half a second. In our last test on a cable Steam took no screenshot even so, and the cause is not known. If you need these combinations, set the profile button to Off. Tried on one Arch Linux PC with the slim receiver, a Series S and an Xbox One. What is marked hardware-unverified was tried with simulated devices only.
+
+### Features
+
+- Tune controllers on a USB cable: deadzones, button map, rumble strength, swapped sticks and the profile button (tested on a Series S, beside ruxone) [5d802c8]
+- Packages of ruxone-pads [a7b5e52]
+- Swap the two sticks of a controller (tested on a Series S, with ruxone-us) [ead57ad]
+- Change the profile with Guide and a button of the controller (tested on a Series S, with ruxone-us and ruxone, also with Steam) [faa2f7d]
+
+<!-- commits up to a3dd3a56f0f25ba06ac55e59657c951d12fa8e34 -->
+
 ## 0.3.0 (2026-12-30)
 
 Restart the PC or the service after the upgrade: until then the old version runs. Before you go back to an older version, set the curve strength to 100 % in every profile of each controller, or the older version drops the tuning, profiles and Guide light of that controller. The strength of a curve was tried with ruxone-us only, not through `ruxoned`. Tried on one Arch Linux PC with the slim receiver, a Series S and an Xbox One. What is marked hardware-unverified was tried with simulated devices only.
